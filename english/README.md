@@ -40,8 +40,8 @@
 - `vendor/anthropic-sdk.mjs`: Anthropic TypeScript SDK 1.16.0을 브라우저용으로 묶은 파일
 - 모델: `claude-opus-5-5` (대화는 effort `low`로 빠르게, 레벨 판정·단원 자료 만들기는 `medium`). 답은 JSON 스키마(교정 목록, 대답, 따라 말할 문장, 칠판 메모, 수업 단계)로 받습니다.
   매번 같은 앞부분(규칙·지난 대화)은 프롬프트 캐싱으로 싸게 다시 읽습니다.
-- 개인 기록(레벨, 수업 기록, 문장 노트, 기억한 내 이야기)은 모두 그 기기의 브라우저(localStorage)에만 저장되고, 저장소에는 들어가지 않습니다.
   안전 분류기가 거절하면 서버가 다른 모델로 이어서 답하는 `fallbacks: "default"` 를 켜 두었습니다.
+- 개인 기록(레벨, 수업 기록, 문장 노트, 기억한 내 이야기)은 모두 그 기기의 브라우저(localStorage)에만 저장되고, 저장소에는 들어가지 않습니다.
 
 로컬 실행: 저장소 루트에서 `python3 -m http.server 8000` 후 http://localhost:8000/english/
 
