@@ -1,5 +1,5 @@
 // English Talk — 영어 회화 연습
-// 레벨 테스트 → 1:1 수업(근황 → 복습 → 오늘 활동 → 정리) / 자유 대화 → 교정 → 문장 노트
+// 레벨 테스트 → 교재 순서(Day 1~20) 1:1 수업(근황 → 복습 → 오늘 활동 → 정리) / 자유 대화 → 교정 → 문장 노트
 import Anthropic from "./vendor/anthropic-sdk.mjs";
 
 const MODEL = "claude-opus-5-5";
@@ -19,7 +19,7 @@ const defaults = () => ({
   scenario: "free",
   notes: [], // { id, original, corrected, explanation, category, created, learned }
   profile: [], // 나에 대해 기억한 것 (영어 짧은 문장)
-  course: { unit: null, day: 0, history: [], usedTopics: [] },
+  course: { bookDay: 0, unit: null, day: 0, prevUnit: null, history: [], usedTopics: [] }, // bookDay 0 = 아직 안 고름
   lesson: null, // { day, unitTitle, messages, elapsed, last, done, recap }
   settings: { rate: 0.9, autoSpeak: true, autoSend: false, voice: "", lessonMinutes: 25 },
 });
@@ -39,6 +39,13 @@ function load() {
     return defaults();
   }
 }
+// 예전 형식 단원은 버리고 다시 만듦
+if (state.course.unit && !state.course.unit.dialogue_a) {
+  state.course.unit = null;
+  state.course.day = 0;
+}
+if (state.lesson && !state.lesson.done && !state.course.unit) state.lesson = null;
+
 function save() {
   localStorage.setItem(STORE_KEY, JSON.stringify(state));
 }
@@ -102,43 +109,56 @@ const CATEGORY_EN = {
   other: "other grammar",
 };
 
-// 한 단원 = 6번의 수업
+// 교재 순서 (Day 1~20). Day 21부터는 Claude가 새 주제를 고름
+const BOOK_TOPICS = [
+  "Greeting", "Self introduction", "Introducing others", "Countries & nationalities I", "Countries & nationalities II",
+  "Describing personalities", "Describing age", "Describing size", "Appearance", "Comparing",
+  "Happiness", "Sadness", "Anger", "Upset", "Nervous",
+  "Routines", "Chores", "Daily activity", "Weekend activity", "Plans",
+];
+
+// 한 Day = 5번의 수업 (실제 수업 진도와 같은 순서)
 const DAYS = [
   {
     key: "words",
-    short: "새 단어",
-    ko: "새 단어",
-    en: "New words. Introduce the 4 new words one by one: say the word and have the learner repeat it (repeat_target = the word; drill it again if it was not clear), read the meaning together, give an example that connects to the learner's own life, and ask them a question that uses the word. Make sure they understand each word before moving on.",
+    short: "복습·단어",
+    ko: "지난 Day 복습 + 새 단어",
+    en: `Review + new words.
+(a) If there is a previous Day: go through its Dialogue B (on the board with blanks). Ask the learner to say each blank line in full; help with hints. Then ask the previous Day's review questions if any.
+(b) Introduce the 4 new words one by one: say the word and have the learner repeat it (repeat_target = the word; drill again if unclear), read the meaning together, explain it with a simple example from the learner's own life, and ask them a question that uses the word.`,
   },
   {
-    key: "sentences",
-    short: "문장 만들기",
-    ko: "단어로 문장 만들기",
-    en: "Make sentences. The learner chooses two (or more) of the unit's words and makes their own sentences. For each sentence: write it on the board exactly as they said it (board_note), ask about the meaning or situation if it is unclear, ask a follow-up question about the content (show real interest), then build the correct, natural sentence together, write it on the board, and have them say it (repeat_target).",
+    key: "dialogueA",
+    short: "문장·대화문 A",
+    ko: "단어로 문장 만들기 + 대화문 A",
+    en: `Make sentences + Dialogue A.
+(a) The learner chooses two of today's words and makes their own sentences. For each: write it on the board as they said it (board_note), ask about the meaning or situation if unclear, ask a follow-up question about the content, then build the correct, natural sentence together, write it on the board, and have them say it (repeat_target).
+(b) Read Dialogue A together: ask which speaker they want to be; you read the other lines exactly as written, one line per message. Then swap roles. Ask 1-2 questions about the dialogue and explain any expression they don't know.`,
   },
   {
-    key: "dialogue",
-    short: "대화문",
-    ko: "대화문 역할극",
-    en: "Dialogue role-play. Use the dialogue on the board. Ask which speaker they want to be. You read the other speaker's lines exactly as written, one line per message; they read theirs. Then swap roles and read it again. Afterwards ask 1-2 questions about the situation and talk about any interesting expression or culture point in it.",
+    key: "dialogueB",
+    short: "대화문 B",
+    ko: "대화문 B + 주제 이야기",
+    en: `Dialogue B + topic talk.
+(a) Quickly check today's words (give the meaning, they say the word).
+(b) Read Dialogue B together the same way as a role-play (they choose a speaker, then swap). Ask questions about it and talk about interesting expressions or culture points.
+(c) If there is topic information on the board, talk about it and connect it to the learner's life and Korea.`,
   },
   {
     key: "expressions",
     short: "핵심 표현",
     ko: "핵심 표현",
-    en: "Key expressions. Teach the 2 key expressions on the board one at a time: explain the pattern in very simple words, read the examples together, then ask the learner to make their own example about their life. Correct it and have them say the corrected sentence.",
+    en: "Key expressions. Teach the key expressions on the board one at a time: explain the meaning in very simple words, read the examples together, then ask the learner to make their own example about their life. Correct it and have them say the corrected sentence (repeat_target).",
   },
   {
     key: "practice",
-    short: "연습 문제",
-    ko: "연습 문제",
-    en: "Practice. Go through the fill-in-the-blank items on the board one by one: the learner says the whole sentence with the blank filled. Then do the speaking task on the board and talk about their answer.",
-  },
-  {
-    key: "free",
-    short: "자유 대화",
-    ko: "자유 대화",
-    en: "Free conversation about the unit topic and the learner's life. Use the unit's words and expressions naturally and give the learner chances to use them. This is the last lesson of the unit.",
+    short: "연습·활동",
+    ko: "빈칸 채우기 + 활동 + 복습 질문",
+    en: `Practice, activity and review questions.
+(a) Fill in the blanks: go through the lines on the board one by one; the learner says the whole line with the blank filled. Don't reveal the answer at once; give hints.
+(b) Activity: do the activity on the board. Have the learner use the words to talk about themselves; ask follow-up questions.
+(c) Review questions: ask the review questions about today's dialogues.
+This is the last lesson of the Day.`,
   },
 ];
 
@@ -259,10 +279,28 @@ const LESSON_SCHEMA = {
   },
 };
 
+const DIALOGUE_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["situation", "lines"],
+  properties: {
+    situation: { type: "string" },
+    lines: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["speaker", "text"],
+        properties: { speaker: { type: "string" }, text: { type: "string" } },
+      },
+    },
+  },
+};
+
 const UNIT_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["topic", "title", "words", "expressions", "dialogue", "practice"],
+  required: ["topic", "title", "words", "dialogue_a", "dialogue_b", "topic_info", "expressions", "blanks", "activity", "review_questions"],
   properties: {
     topic: { type: "string" },
     title: { type: "string" },
@@ -275,6 +313,9 @@ const UNIT_SCHEMA = {
         properties: { word: { type: "string" }, meaning: { type: "string" }, example: { type: "string" } },
       },
     },
+    dialogue_a: DIALOGUE_SCHEMA,
+    dialogue_b: DIALOGUE_SCHEMA,
+    topic_info: { type: "string" },
     expressions: {
       type: "array",
       items: {
@@ -288,40 +329,22 @@ const UNIT_SCHEMA = {
         },
       },
     },
-    dialogue: {
-      type: "object",
-      additionalProperties: false,
-      required: ["situation", "lines"],
-      properties: {
-        situation: { type: "string" },
-        lines: {
-          type: "array",
-          items: {
-            type: "object",
-            additionalProperties: false,
-            required: ["speaker", "text"],
-            properties: { speaker: { type: "string" }, text: { type: "string" } },
-          },
-        },
+    blanks: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["sentence", "answer"],
+        properties: { sentence: { type: "string" }, answer: { type: "string" } },
       },
     },
-    practice: {
+    activity: {
       type: "object",
       additionalProperties: false,
-      required: ["blanks", "task"],
-      properties: {
-        blanks: {
-          type: "array",
-          items: {
-            type: "object",
-            additionalProperties: false,
-            required: ["sentence", "answer"],
-            properties: { sentence: { type: "string" }, answer: { type: "string" } },
-          },
-        },
-        task: { type: "string" },
-      },
+      required: ["instruction", "words"],
+      properties: { instruction: { type: "string" }, words: { type: "array", items: { type: "string" } } },
     },
+    review_questions: { type: "array", items: { type: "string" } },
   },
 };
 
@@ -411,15 +434,29 @@ Lines in [square brackets] come from the app, not from the learner.`;
 }
 
 /* ---------- 수업 ---------- */
+const dialogueText = (d) => `(${d.situation})\n${d.lines.map((l) => `${l.speaker}: ${l.text}`).join("\n")}`;
+
+/** 지난 Day 대화문 B를 빈칸으로 (복습용): 줄마다 뒷부분을 가림 */
+function reviewBlanks(unit) {
+  if (!unit?.dialogue_b) return [];
+  return unit.dialogue_b.lines.map((l) => {
+    const w = l.text.split(/\s+/);
+    return { speaker: l.speaker, text: w.length < 4 ? l.text : `${w.slice(0, Math.ceil(w.length / 2)).join(" ")} _____` };
+  });
+}
+
 function materialText(unit) {
   if (!unit) return "";
   return [
-    `Words:\n${unit.words.map((w, i) => `${i + 1}. ${w.word}: ${w.meaning} (e.g., ${w.example})`).join("\n")}`,
+    `Vocabulary:\n${unit.words.map((w, i) => `${i + 1}. ${w.word}: ${w.meaning} (e.g., ${w.example})`).join("\n")}`,
+    `Dialogue A ${dialogueText(unit.dialogue_a)}`,
+    `Dialogue B ${dialogueText(unit.dialogue_b)}`,
+    unit.topic_info ? `Topic information: ${unit.topic_info}` : "",
     `Key expressions:\n${unit.expressions.map((e, i) => `${i + 1}. ${e.pattern}: ${e.meaning}. Examples: ${e.examples.join(" / ")}`).join("\n")}`,
-    `Dialogue (${unit.dialogue.situation}):\n${unit.dialogue.lines.map((l) => `${l.speaker}: ${l.text}`).join("\n")}`,
-    `Fill in the blanks:\n${unit.practice.blanks.map((b, i) => `${i + 1}. ${b.sentence} (answer: ${b.answer})`).join("\n")}`,
-    `Speaking task: ${unit.practice.task}`,
-  ].join("\n\n");
+    `Let's practice (fill in the blanks):\n${unit.blanks.map((b, i) => `${i + 1}. ${b.sentence} (answer: ${b.answer})`).join("\n")}`,
+    `Activity: ${unit.activity.instruction}${unit.activity.words.length ? ` Words: ${unit.activity.words.join(", ")}` : ""}`,
+    `Review questions:\n${unit.review_questions.map((q, i) => `${i + 1}. ${q}`).join("\n")}`,
+  ].filter(Boolean).join("\n\n");
 }
 
 function lessonSystem() {
@@ -438,10 +475,10 @@ Match the level: ${LEVEL_GUIDE[cefr]}
 About the learner (remember and use naturally, especially in the warm-up):
 ${profileText()}
 
-Course: unit "${unit.title}" (topic: ${unit.topic}). Today is lesson ${state.lesson.day + 1} of ${DAYS.length} in this unit.
-Unit material (the learner also sees it on their screen, the "board"):
+Course: Day ${state.course.bookDay} "${unit.title}" (topic: ${unit.topic}). Today is lesson ${state.lesson.day + 1} of ${DAYS.length} for this Day.
+Today's material (the learner also sees the relevant part on their screen, the "board"):
 ${materialText(unit)}
-
+${state.lesson.day === 0 && state.course.prevUnit ? `\nPrevious Day (for the review step): "${state.course.prevUnit.title}"\nDialogue B ${dialogueText(state.course.prevUnit.dialogue_b)}\nReview questions: ${state.course.prevUnit.review_questions.join(" / ")}\n` : ""}
 Last lesson: ${last ? `${last.unit}, ${last.dayEn}. ${last.summary} Homework: ${last.homework}` : "This is the learner's first lesson. Skip the review step."}
 ${earlierWords ? `Words and expressions from earlier lessons: ${earlierWords}` : ""}
 
@@ -1146,29 +1183,40 @@ function renderLessonTab() {
   return [renderCourseHome()];
 }
 
+function topicFor(n) {
+  return BOOK_TOPICS[n - 1] || "";
+}
+
 function renderCourseHome() {
   const co = state.course;
   const page = h("div", { class: "page" });
+  const book = loadBook();
+  if (!co.bookDay) {
+    page.append(renderDayPicker(true), renderBookCard(book));
+    return page;
+  }
   const day = DAYS[co.day];
+  const topic = co.unit?.topic || topicFor(co.bookDay) || "새 주제 (Claude가 골라요)";
   page.append(h("div", { class: "card" },
-    h("h2", {}, co.unit ? `단원: ${co.unit.title}` : "1:1 영어 수업"),
-    co.unit
-      ? h("p", {}, `다음 수업: ${co.day + 1}/${DAYS.length} · ${day.ko}`)
-      : h("p", {}, co.history.length ? "새 단원을 시작할 차례예요." : "첫 수업을 시작해 볼까요? 근황 대화부터 시작해요."),
+    h("h2", {}, `Day ${co.bookDay} · ${co.unit?.title || topic}`),
+    h("p", {}, `다음 수업: ${co.day + 1}/${DAYS.length} · ${day.ko}`),
     h("p", { class: "muted" },
       `수업 길이 약 ${state.settings.lessonMinutes}분 · 근황 대화 → 지난 시간 복습 → 오늘 활동 → 정리`),
+    h("p", { class: "muted" },
+      book.days[co.bookDay] ? "📘 내 교재 내용으로 수업해요." : co.bookDay <= BOOK_TOPICS.length ? "교재와 같은 주제·구성으로 Claude가 자료를 새로 만들어요." : "교재 20개 주제를 다 마쳤어요. 이제 Claude가 새 주제를 골라요."),
     renderDayDots(),
     h("button", { class: "btn primary big", style: "margin-top:12px", disabled: busy, onclick: startLesson },
-      busy ? busyText || "준비 중…" : co.unit ? "수업 시작" : "새 단원 시작"),
+      busy ? busyText || "준비 중…" : "수업 시작"),
     errorMsg ? h("div", { class: "error" }, errorMsg) : null,
   ));
+  page.append(renderDayPicker(false), renderBookCard(book));
 
   if (co.history.length) {
     page.append(h("div", { class: "card" },
       h("h2", {}, "지난 수업"),
       [...co.history].reverse().slice(0, 12).map((x) =>
         h("div", { class: "hist" },
-          h("div", { class: "hist-head" }, `${new Date(x.date).toLocaleDateString("ko-KR")} · ${x.unit} · ${x.dayKo}`),
+          h("div", { class: "hist-head" }, `${new Date(x.date).toLocaleDateString("ko-KR")} · ${x.bookDay ? `Day ${x.bookDay} ` : ""}${x.unit} · ${x.dayKo}`),
           h("div", {}, x.summary),
           x.homework ? h("div", { class: "muted" }, "숙제: " + x.homework) : null,
         )),
@@ -1177,25 +1225,189 @@ function renderCourseHome() {
   return page;
 }
 
+let pickerOpen = false;
+function renderDayPicker(first) {
+  const co = state.course;
+  if (!first && !pickerOpen) {
+    return h("button", { class: "btn big", onclick: () => { pickerOpen = true; render(); } }, "📅 다른 Day로 옮기기");
+  }
+  const book = loadBook();
+  const doneDays = new Set(co.history.filter((x) => x.day === DAYS.length - 1).map((x) => x.bookDay));
+  return h("div", { class: "card" },
+    h("h2", {}, first ? "어느 Day부터 시작할까요?" : "Day 고르기"),
+    h("p", { class: "muted" }, first
+      ? "수업 교재(Momentum A Book 1)와 같은 20개 주제, 같은 순서예요. 지금 수업에서 하고 있는 Day를 고르면 이어서 할 수 있어요. 한 Day는 수업 5번이에요."
+      : "옮기면 지금 Day의 진도는 처음부터 다시 해요."),
+    h("div", { class: "topics" },
+      BOOK_TOPICS.map((t, i) => {
+        const n = i + 1;
+        return h("button", {
+          class: "topic" + (n === co.bookDay ? " now" : "") + (doneDays.has(n) ? " done" : ""),
+          onclick: () => chooseDay(n),
+        }, h("b", {}, `Day ${n}`), " ", t, book.days[n] ? " 📘" : "");
+      })),
+    !first ? h("button", { class: "btn", style: "margin-top:8px", onclick: () => { pickerOpen = false; render(); } }, "닫기") : null,
+  );
+}
+
+function chooseDay(n) {
+  const co = state.course;
+  if (co.bookDay === n) { pickerOpen = false; return render(); }
+  if (co.bookDay && co.day > 0 && !confirm(`Day ${n}로 옮길까요? 지금 Day의 남은 수업은 건너뛰어요.`)) return;
+  co.prevUnit = co.unit && co.day > 0 ? co.unit : co.prevUnit;
+  co.bookDay = n;
+  co.unit = null;
+  co.day = 0;
+  pickerOpen = false;
+  save();
+  render();
+}
+
 function renderDayDots() {
   const co = state.course;
   return h("div", { class: "days" },
     DAYS.map((d, i) => h("div", {
-      class: "day" + (co.unit && i < co.day ? " done" : "") + (co.unit && i === co.day ? " now" : ""),
+      class: "day" + (i < co.day ? " done" : "") + (i === co.day ? " now" : ""),
       title: d.ko,
     }, h("b", {}, i + 1), d.short)));
 }
 
+/* ---------- 내 교재 (PDF → Day별 글자, 이 기기에만 저장) ---------- */
+const BOOK_KEY = "english-talk-book-v1";
+let bookCache = null;
+function loadBook() {
+  if (!bookCache) {
+    try {
+      bookCache = JSON.parse(localStorage.getItem(BOOK_KEY) || "null");
+    } catch {}
+    bookCache ||= { name: "", days: {} };
+  }
+  return bookCache;
+}
+function saveBook(book) {
+  bookCache = book;
+  if (book.name) localStorage.setItem(BOOK_KEY, JSON.stringify(book));
+  else localStorage.removeItem(BOOK_KEY);
+}
+
+let bookMsg = "";
+function renderBookCard(book) {
+  const count = Object.keys(book.days).length;
+  const input = h("input", { type: "file", accept: "application/pdf,.pdf", style: "display:none", onchange: (e) => importBook(e.target.files[0]) });
+  return h("div", { class: "card" },
+    h("h2", {}, "📘 내 교재"),
+    count
+      ? h("p", {}, `${book.name} — Day ${count}개를 불러왔어요. 그 Day는 교재의 단어·대화문·표현 그대로 수업해요.`)
+      : h("p", { class: "muted" }, "수업 교재 PDF가 있으면 불러오세요. 교재 내용 그대로(단어·대화문 A/B·핵심 표현·빈칸·활동·복습 질문) 수업해요. 없으면 같은 주제로 Claude가 자료를 새로 만들어요."),
+    h("p", { class: "muted small" }, "교재 파일은 이 기기의 브라우저에만 저장되고, 수업할 때 그 Day 부분만 Claude에게 보냅니다."),
+    input,
+    h("div", { class: "row" },
+      h("button", { class: "btn", disabled: busy, onclick: () => input.click() }, count ? "다시 불러오기" : "교재 PDF 불러오기"),
+      count ? h("button", { class: "btn", onclick: () => { if (confirm("불러온 교재를 이 기기에서 지울까요?")) { saveBook({ name: "", days: {} }); render(); } } }, "교재 지우기") : null),
+    bookMsg ? h("p", { class: bookMsg.startsWith("⚠") ? "error" : "muted" }, bookMsg) : null,
+  );
+}
+
+let pdfjsReady = null;
+function loadPdfJs() {
+  pdfjsReady ||= new Promise((resolve, reject) => {
+    if (window.pdfjsLib) return resolve(window.pdfjsLib);
+    const sc = document.createElement("script");
+    sc.src = "../vendor/pdf.min.js";
+    sc.onload = () => {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = "../vendor/pdf.worker.min.js";
+      resolve(window.pdfjsLib);
+    };
+    sc.onerror = () => { pdfjsReady = null; reject(new Error("PDF 읽기 도구를 불러오지 못했어요.")); };
+    document.head.append(sc);
+  });
+  return pdfjsReady;
+}
+
+/** 페이지 글자를 줄 단위로 */
+async function pageLines(page) {
+  const tc = await page.getTextContent();
+  const rows = new Map();
+  for (const it of tc.items) {
+    if (!it.str) continue;
+    const y = Math.round(it.transform[5] / 3);
+    if (!rows.has(y)) rows.set(y, []);
+    rows.get(y).push(it);
+  }
+  return [...rows.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([, items]) => items.sort((a, b) => a.transform[4] - b.transform[4]).map((i) => i.str).join(" ").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+}
+
+/** "D AY 1 0" 같은 표지 페이지로 Day를 나눔 */
+function splitBook(pages) {
+  const days = {};
+  let cur = 0;
+  let seq = 0;
+  for (const lines of pages) {
+    const compact = lines.join("").replace(/\s+/g, "");
+    const mark = compact.length < 120 && lines.map((l) => l.match(/^D\s*A\s*Y\s*((?:\d\s*){1,2})$/i)).find(Boolean);
+    if (mark) {
+      seq++;
+      const n = parseInt(mark[1].replace(/\s+/g, ""), 10);
+      cur = n >= 1 && n <= 99 && !days[n] ? n : seq;
+      days[cur] = lines.join("\n");
+      continue;
+    }
+    if (cur) days[cur] += "\n\n" + lines.join("\n");
+  }
+  for (const k of Object.keys(days)) days[k] = days[k].slice(0, 12000);
+  return days;
+}
+
+async function importBook(file) {
+  if (!file || busy) return;
+  busy = true;
+  busyText = "교재 읽는 중…";
+  bookMsg = "교재를 읽는 중이에요…";
+  render();
+  try {
+    const pdfjs = await loadPdfJs();
+    const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    const pages = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      pages.push(await pageLines(await doc.getPage(i)));
+      if (i % 20 === 0) { bookMsg = `교재를 읽는 중이에요… ${i}/${doc.numPages}쪽`; render(); }
+    }
+    const days = splitBook(pages);
+    const count = Object.keys(days).length;
+    if (!count) {
+      bookMsg = "⚠ 이 PDF에서 'DAY 1' 같은 표지 페이지를 찾지 못했어요. 글자를 고를 수 없는(사진으로 된) PDF일 수 있어요.";
+    } else {
+      saveBook({ name: file.name.replace(/\.pdf(\.pdf)?$/i, ""), days });
+      bookMsg = `Day ${count}개를 불러왔어요.`;
+      // 이미 만든 자료가 교재와 다르면 그 Day는 교재로 다시 만듦
+      const co = state.course;
+      if (co.unit && !co.unit.fromBook && days[co.bookDay] && co.day === 0) co.unit = null;
+      save();
+    }
+  } catch (err) {
+    console.error(err);
+    bookMsg = "⚠ 교재를 읽지 못했어요: " + (err.message || err);
+  }
+  busy = false;
+  busyText = "";
+  render();
+}
+
+/* ---------- 수업 시작 / 끝 ---------- */
 async function startLesson() {
   if (busy) return;
   const co = state.course;
   errorMsg = "";
+  if (!co.bookDay) co.bookDay = 1;
   if (!co.unit) {
     busy = true;
-    busyText = "오늘 수업 자료를 만드는 중… (30초쯤 걸려요)";
+    busyText = loadBook().days[co.bookDay] ? "교재 내용을 정리하는 중… (30초쯤 걸려요)" : "오늘 수업 자료를 만드는 중… (30초쯤 걸려요)";
     render();
     try {
-      co.unit = await makeUnit();
+      co.unit = await makeUnit(co.bookDay);
       co.day = 0;
       save();
     } catch (err) {
@@ -1210,6 +1422,7 @@ async function startLesson() {
   }
   state.lesson = {
     day: co.day,
+    bookDay: co.bookDay,
     unitTitle: co.unit.title,
     messages: [{ role: "user", text: "[app: The lesson starts now. 0 minutes passed. Greet the learner and start the warm-up.]", hidden: true }],
     elapsed: 0,
@@ -1218,33 +1431,59 @@ async function startLesson() {
     recap: null,
     started: Date.now(),
   };
-  boardOpen = co.day !== 5;
+  boardOpen = true;
   save();
   respond("lesson");
 }
 
-async function makeUnit() {
+const UNIT_FORMAT = `Format (the same as the learner's textbook):
+- topic: a few words; title: a short unit title.
+- words: exactly 4 vocabulary words, each with a simple English meaning and one example sentence.
+- dialogue_a and dialogue_b: two different short dialogues (8-10 lines each) between people with first names, using the words. situation = one short sentence.
+- topic_info: a short paragraph of interesting information about the topic (culture, facts), or "".
+- expressions: 3-4 key expressions from the dialogues (a phrase or pattern), each with a short, simple explanation and 1-2 examples.
+- blanks: the lines of Dialogue A, in order, with the key word or phrase of most lines replaced by "____" (keep the speaker name, e.g. "Ed: No, I'm taller ____."), each with its answer ("" if the line has no blank).
+- activity: an instruction for a speaking activity where the learner talks about themselves or their experiences, and a list of 4-8 words to use.
+- review_questions: 3 questions about the dialogues.`;
+
+async function makeUnit(n) {
   const cefr = state.level?.cefr || "A2";
+  const bookText = loadBook().days[n];
+  if (bookText) {
+    const { data } = await ask({
+      system: `You turn pages of an English conversation textbook into structured lesson material. Copy the content faithfully: keep the words, meanings, dialogues, expressions, examples and questions as they are in the book. Only fix broken spacing or line breaks from the PDF text and skip page numbers and headers.`,
+      messages: [{
+        role: "user",
+        content: `These are the pages of Day ${n} of the textbook. Ignore the REVIEW / ANSWERS part at the start (it is the previous Day's dialogue) and the PREVIEW page at the end.
+If the book has no topic information, use "". For blanks, use the book's LET'S PRACTICE lines with the answers taken from Dialogue A. If the activity has a word list, put the words in activity.words. If the book has no examples for a word, write one simple example.
+
+${UNIT_FORMAT}
+
+<textbook_pages>
+${bookText}
+</textbook_pages>`,
+      }],
+      schema: UNIT_SCHEMA,
+      effort: "medium",
+      maxTokens: 8000,
+    });
+    return { ...data, fromBook: true };
+  }
+  const topic = topicFor(n);
   const used = state.course.usedTopics;
   const { data } = await ask({
     system: `You write original course material for a one-on-one English conversation course for a Korean adult learner at CEFR ${cefr}. ${LEVEL_GUIDE[cefr]} Everything is in English.`,
     messages: [{
       role: "user",
-      content: `Make the next unit.
-Topics already done: ${used.length ? used.join(", ") : "none"}.
-What we know about the learner (use it to make the material feel personal, but keep the dialogue about other people):
+      content: `Make the material for Day ${n} of the course.
+${topic
+  ? `Topic: ${topic}. Course topics in order: ${BOOK_TOPICS.join(", ")}. Stay on this topic.`
+  : `The 20 basic topics (${BOOK_TOPICS.join(", ")}) are done. Topics already done after them: ${used.length ? used.join(", ") : "none"}. Choose a new practical everyday topic for small talk (e.g., food and taste, travel, shopping, work and schedules, hobbies, weather and seasons, health habits, past experiences, places in town, holidays and culture, movies and music).`}
+What we know about the learner (make the material feel relevant, but keep the dialogues about other people):
 ${profileText()}
-Learner's frequent mistake types (let the key expressions help with one of these if it fits): ${weakSpotsText()}
+Learner's frequent mistake types (let one key expression help with one of these if it fits): ${weakSpotsText()}
 
-Choose a practical everyday topic for small talk that has not been done, for example: describing age, size, appearance, personality, daily routine, food and taste, travel, shopping, work and schedules, hobbies, weather and seasons, feelings, plans and the future, past experiences, places in town, holidays and culture.
-
-Requirements:
-- topic: a few words; title: a short, friendly unit title.
-- words: exactly 4 useful words for the topic at the learner's level, each with a simple English meaning and one example sentence.
-- expressions: exactly 2 key expressions (a grammar pattern or a useful phrase), each with a short, simple explanation and 2 examples.
-- dialogue: a short situation description and a natural dialogue of 8-10 lines between 2 people with first names, using the words and expressions.
-- practice.blanks: exactly 5 sentences from the dialogue with one word or phrase replaced by "____", and the answer.
-- practice.task: one speaking task about the topic (e.g., describe someone, compare two things, tell a short story).`,
+${UNIT_FORMAT}`,
     }],
     schema: UNIT_SCHEMA,
     effort: "medium",
@@ -1261,6 +1500,7 @@ function finishLesson(data) {
   const dayInfo = DAYS[L.day];
   co.history.push({
     date: Date.now(),
+    bookDay: co.bookDay,
     unit: co.unit.title,
     topic: co.unit.topic,
     day: L.day,
@@ -1273,9 +1513,11 @@ function finishLesson(data) {
   if (co.history.length > 100) co.history.splice(0, co.history.length - 100);
   co.day = L.day + 1;
   if (co.day >= DAYS.length) {
-    co.usedTopics.push(co.unit.topic);
+    if (co.bookDay > BOOK_TOPICS.length) co.usedTopics.push(co.unit.topic);
+    co.prevUnit = co.unit;
     co.unit = null;
     co.day = 0;
+    co.bookDay += 1;
   }
 }
 
@@ -1291,7 +1533,7 @@ function renderLessonLive() {
   const unit = state.course.unit;
   const day = DAYS[L.day];
   const head = h("div", { class: "lesson-bar" },
-    h("div", { class: "lesson-title" }, `${unit?.title || L.unitTitle} · ${L.day + 1}/${DAYS.length} ${day.ko}`),
+    h("div", { class: "lesson-title" }, `Day ${L.bookDay || state.course.bookDay} ${unit?.title || L.unitTitle} · ${L.day + 1}/${DAYS.length} ${day.short}`),
     h("div", { class: "lesson-meta" },
       L.stage ? h("span", { class: "stage" }, STAGE_KO[L.stage] || "") : null,
       h("span", {}, `⏱ ${lessonMinutesNow()} / ${state.settings.lessonMinutes}분`),
@@ -1311,34 +1553,45 @@ function renderBoard(unit, L) {
   const key = DAYS[L.day].key;
   const box = h("div", { class: "board" });
   const add = (...xs) => box.append(...xs.flat(Infinity).filter(Boolean));
-  if (key === "words" || key === "sentences") {
-    add(h("div", { class: "board-h" }, "오늘의 단어"),
-      unit.words.map((w) => h("div", { class: "board-item" },
-        h("button", { class: "tool", onclick: () => speak(w.word) }, "🔊"),
-        h("b", {}, w.word), " — ", w.meaning,
-        key === "words" ? h("span", { class: "board-ex" }, " · " + w.example) : null)));
-  } else if (key === "dialogue") {
-    add(h("div", { class: "board-h" }, `대화문 — ${unit.dialogue.situation}`),
-      unit.dialogue.lines.map((l) => h("div", { class: "board-line" }, h("b", {}, l.speaker + ": "), l.text)));
+  const section = (title, first) => h("div", { class: "board-h", style: first ? "" : "margin-top:8px" }, title);
+  const dialogue = (title, d, first = true) => [
+    section(`${title} — ${d.situation}`, first),
+    d.lines.map((l) => h("div", { class: "board-line" }, h("b", {}, l.speaker + ": "), l.text)),
+  ];
+  const words = (withEx) => unit.words.map((w) => h("div", { class: "board-item" },
+    h("button", { class: "tool", onclick: () => speak(w.word) }, "🔊"),
+    h("b", {}, w.word), " — ", w.meaning,
+    withEx ? h("span", { class: "board-ex" }, " · " + w.example) : null));
+
+  if (key === "words") {
+    const prev = state.course.prevUnit;
+    if (prev?.dialogue_b) {
+      add(section(`복습 — 지난 Day 대화문 B (${prev.title})`, true),
+        reviewBlanks(prev).map((l) => h("div", { class: "board-line" }, h("b", {}, l.speaker + ": "), l.text)));
+    }
+    add(section("VOCABULARY", !prev?.dialogue_b), words(true));
+  } else if (key === "dialogueA") {
+    add(section("VOCABULARY", true), words(false), dialogue("DIALOGUE A", unit.dialogue_a, false));
+  } else if (key === "dialogueB") {
+    add(dialogue("DIALOGUE B", unit.dialogue_b));
+    if (unit.topic_info) add(section("TOPIC INFORMATION"), h("div", { class: "board-ex" }, unit.topic_info));
   } else if (key === "expressions") {
-    add(h("div", { class: "board-h" }, "핵심 표현"),
+    add(section("KEY EXPRESSIONS", true),
       unit.expressions.map((e) => h("div", { class: "board-item" },
         h("b", {}, e.pattern), h("div", { class: "board-ex" }, e.meaning),
-        e.examples.map((x) => h("div", { class: "board-ex" }, "• " + x)))));
-  } else if (key === "practice") {
-    add(h("div", { class: "board-h" }, "빈칸 채우기"),
-      unit.practice.blanks.map((b, i) => h("div", { class: "board-line" }, `${i + 1}. ${b.sentence}`)),
-      h("div", { class: "board-h", style: "margin-top:8px" }, "말하기 과제"),
-      h("div", { class: "board-line" }, unit.practice.task));
+        e.examples.map((x) => h("div", { class: "board-ex" }, "➢ " + x)))));
   } else {
-    add(h("div", { class: "board-h" }, `오늘은 자유 대화 — 주제: ${unit.topic}`),
-      h("div", { class: "board-ex" }, "써 보면 좋은 단어: " + unit.words.map((w) => w.word).join(", ")),
-      h("div", { class: "board-ex" }, "써 보면 좋은 표현: " + unit.expressions.map((e) => e.pattern).join(" / ")));
+    add(section("LET'S PRACTICE", true),
+      unit.blanks.map((b) => h("div", { class: "board-line" }, b.sentence)),
+      section("ACTIVITY"),
+      h("div", { class: "board-line" }, unit.activity.instruction),
+      unit.activity.words.length ? h("div", { class: "board-ex" }, unit.activity.words.join(" · ")) : null,
+      section("REVIEW"),
+      unit.review_questions.map((q, i) => h("div", { class: "board-line" }, `${i + 1}. ${q}`)));
   }
   const notes = L.messages.filter((m) => m.board_note).map((m) => m.board_note);
   if (notes.length) {
-    add(h("div", { class: "board-h", style: "margin-top:8px" }, "선생님 메모"),
-      notes.slice(-6).map((n) => h("div", { class: "board-line" }, n)));
+    add(section("선생님 메모"), notes.slice(-6).map((n) => h("div", { class: "board-line board-note" }, n)));
   }
   return box;
 }
@@ -1357,11 +1610,11 @@ function renderRecap() {
   const notes = L.messages.filter((m) => m.board_note).map((m) => m.board_note);
   const co = state.course;
   const lastWords = [...L.messages].reverse().find((m) => m.role === "assistant")?.text || "";
-  const nextLabel = co.unit ? `다음 수업 시작 (${co.day + 1}/${DAYS.length} ${DAYS[co.day].ko})` : "새 단원 시작";
+  const nextLabel = `다음 수업 시작 (Day ${co.bookDay} · ${co.day + 1}/${DAYS.length} ${DAYS[co.day].short})`;
   return h("div", { class: "page" },
     h("div", { class: "card" },
       h("h2", {}, "🎉 오늘 수업 끝!"),
-      h("p", { class: "muted" }, `${L.unitTitle} · ${DAYS[L.day].ko} · 약 ${lessonMinutesNow()}분`),
+      h("p", { class: "muted" }, `Day ${L.bookDay || ""} ${L.unitTitle} · ${DAYS[L.day].ko} · 약 ${lessonMinutesNow()}분`),
       lastWords ? h("div", { class: "bubble", style: "max-width:none; background:var(--brand-soft); margin:8px 0" }, lastWords) : null,
       h("p", {}, L.recap?.summary),
       L.recap?.homework ? h("p", {}, h("b", {}, "숙제: "), L.recap.homework) : null,

@@ -343,7 +343,7 @@ button { cursor: pointer; }
   border-radius: 999px;
   padding: 1px 7px;
 }
-.days { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 12px 0 4px; }
+.days { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 12px 0 4px; }
 .day {
   text-align: center;
   font-size: 12px;
@@ -359,3 +359,18 @@ button { cursor: pointer; }
 .hist:first-of-type { border-top: 0; }
 .hist-head { font-size: 13px; color: var(--muted); font-weight: 700; }
 .fact { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); padding: 6px 0; }
+.small { font-size: 12.5px; }
+.topics { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.topic {
+  text-align: left;
+  font: inherit;
+  font-size: 13.5px;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 10px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+.topic b { color: var(--brand); }
+.topic.done { background: var(--good-soft); }
+.topic.now { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
