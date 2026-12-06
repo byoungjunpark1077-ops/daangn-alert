@@ -1,23 +1,27 @@
 // English Talk — 영어 회화 연습
-// 레벨 테스트 → 수준에 맞춘 영어 대화 → 틀린 문장 교정 → 문장 노트로 복습
+// 레벨 테스트 → 1:1 수업(근황 → 복습 → 오늘 활동 → 정리) / 자유 대화 → 교정 → 문장 노트
 import Anthropic from "./vendor/anthropic-sdk.mjs";
 
 const MODEL = "claude-opus-5-5";
 const STORE_KEY = "english-talk-v1";
 const TEST_QUESTIONS = 5;
-const HISTORY_LIMIT = 40; // 대화가 길어지면 최근 메시지만 보냄
+const HISTORY_LIMIT = 60; // 대화가 길어지면 최근 메시지만 보냄
+const MAX_FACTS = 40;
 
 /* ================================================================
-   저장소
+   저장소 (이 기기의 브라우저에만 저장)
    ================================================================ */
 const defaults = () => ({
   apiKey: "",
   level: null, // { cefr, summary, date }
   test: [], // 레벨 테스트 메시지
-  chat: [], // 대화 메시지
+  chat: [], // 자유 대화 메시지
   scenario: "free",
-  notes: [], // { id, original, corrected, explanation, created, learned }
-  settings: { rate: 0.9, autoSpeak: true, autoSend: false, voice: "" },
+  notes: [], // { id, original, corrected, explanation, category, created, learned }
+  profile: [], // 나에 대해 기억한 것 (영어 짧은 문장)
+  course: { unit: null, day: 0, history: [], usedTopics: [] },
+  lesson: null, // { day, unitTitle, messages, elapsed, last, done, recap }
+  settings: { rate: 0.9, autoSpeak: true, autoSend: false, voice: "", lessonMinutes: 25 },
 });
 
 let state = load();
@@ -25,7 +29,12 @@ function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
     const d = defaults();
-    return { ...d, ...saved, settings: { ...d.settings, ...(saved.settings || {}) } };
+    return {
+      ...d,
+      ...saved,
+      settings: { ...d.settings, ...(saved.settings || {}) },
+      course: { ...d.course, ...(saved.course || {}) },
+    };
   } catch {
     return defaults();
   }
@@ -35,23 +44,23 @@ function save() {
 }
 
 /* ================================================================
-   대화 상황
+   고정 데이터
    ================================================================ */
 const SCENARIOS = {
-  free: { ko: "자유 대화", en: "Free talk. Chat about the learner's daily life, interests and plans. You choose easy, friendly topics and follow what the learner wants to talk about." },
+  free: { ko: "자유 대화", en: "Free talk. Chat about the learner's daily life, interests and plans. Follow what the learner wants to talk about." },
   daily: { ko: "오늘 하루 이야기", en: "Talk about the learner's day today: what they did, ate, felt, and plans for later." },
   cafe: { ko: "카페 주문", en: "Role-play: you are a barista at a coffee shop and the learner is a customer ordering. Stay in role." },
-  travel: { ko: "여행 (공항·호텔)", en: "Role-play travel situations: airport check-in, immigration, hotel check-in, asking for directions. You play the staff or local person. Stay in role." },
+  travel: { ko: "여행 (공항·호텔)", en: "Role-play travel situations: airport check-in, immigration, hotel check-in, asking for directions. You play the staff or a local person. Stay in role." },
   restaurant: { ko: "식당", en: "Role-play: you are a server at a restaurant; the learner orders food, asks about the menu, and pays." },
   shopping: { ko: "쇼핑", en: "Role-play: you are a store clerk; the learner looks for items, asks about sizes and prices, and returns something." },
-  work: { ko: "회사·업무", en: "Talk about work: the learner's job, coworkers, meetings, and small talk with a colleague. You play a friendly coworker." },
+  work: { ko: "회사·업무", en: "Talk about work: the learner's job, coworkers, schedule, and small talk with a colleague. You play a friendly coworker." },
   interview: { ko: "영어 면접", en: "Role-play a job interview. You are the interviewer; ask common interview questions one at a time." },
   friend: { ko: "외국인 친구 사귀기", en: "Role-play meeting a new friend from abroad: introductions, hobbies, food, Korea, weekend plans." },
 };
 
 const LEVEL_GUIDE = {
-  A1: "Use very simple, common words and the present tense. Sentences of 8 words or fewer. Ask yes/no or either/or questions (e.g., 'Do you like coffee or tea?'). Speak slowly and clearly.",
-  A2: "Use everyday words, simple present/past/future. Short sentences (about 12 words). Ask simple what/where/when questions. Avoid idioms.",
+  A1: "Use very simple, common words and the present tense. Sentences of 8 words or fewer. Ask yes/no or either/or questions. Speak slowly and clearly.",
+  A2: "Use everyday words, simple present/past/future. Short sentences (about 12 words). Ask simple what/where/when questions. Avoid idioms unless you are teaching them.",
   B1: "Use everyday vocabulary with some common phrasal verbs. Ask why/how questions to get longer answers. Medium-length sentences.",
   B2: "Talk naturally at normal speed. Use common idioms and phrasal verbs occasionally. Ask for opinions and reasons.",
   C1: "Talk like a native speaker: natural idioms, nuance, abstract topics, and follow-up questions that challenge the learner's ideas.",
@@ -66,6 +75,72 @@ const LEVEL_KO = {
   C1: "고급 — 원어민처럼 자연스러운 표현과 깊은 주제로 대화합니다.",
   C2: "최상급 — 원어민 수준의 풍부한 표현으로 대화합니다.",
 };
+
+// 틀린 문장 분류
+const CATEGORIES = {
+  article: "관사 (a/the)",
+  be_verb: "be동사",
+  tense: "시제",
+  comparison: "비교 표현",
+  plural: "복수형",
+  preposition: "전치사",
+  word_order: "어순",
+  word_choice: "단어 선택",
+  how_to_say: "영어로 말하기",
+  other: "기타 문법",
+};
+const CATEGORY_EN = {
+  article: "articles (a/an/the)",
+  be_verb: "missing or extra be-verb",
+  tense: "verb tense",
+  comparison: "comparatives (harder, as ... as)",
+  plural: "plurals",
+  preposition: "prepositions",
+  word_order: "word order (e.g., embedded questions)",
+  word_choice: "word choice",
+  how_to_say: "not knowing how to say something",
+  other: "other grammar",
+};
+
+// 한 단원 = 6번의 수업
+const DAYS = [
+  {
+    key: "words",
+    short: "새 단어",
+    ko: "새 단어",
+    en: "New words. Introduce the 4 new words one by one: say the word and have the learner repeat it (repeat_target = the word; drill it again if it was not clear), read the meaning together, give an example that connects to the learner's own life, and ask them a question that uses the word. Make sure they understand each word before moving on.",
+  },
+  {
+    key: "sentences",
+    short: "문장 만들기",
+    ko: "단어로 문장 만들기",
+    en: "Make sentences. The learner chooses two (or more) of the unit's words and makes their own sentences. For each sentence: write it on the board exactly as they said it (board_note), ask about the meaning or situation if it is unclear, ask a follow-up question about the content (show real interest), then build the correct, natural sentence together, write it on the board, and have them say it (repeat_target).",
+  },
+  {
+    key: "dialogue",
+    short: "대화문",
+    ko: "대화문 역할극",
+    en: "Dialogue role-play. Use the dialogue on the board. Ask which speaker they want to be. You read the other speaker's lines exactly as written, one line per message; they read theirs. Then swap roles and read it again. Afterwards ask 1-2 questions about the situation and talk about any interesting expression or culture point in it.",
+  },
+  {
+    key: "expressions",
+    short: "핵심 표현",
+    ko: "핵심 표현",
+    en: "Key expressions. Teach the 2 key expressions on the board one at a time: explain the pattern in very simple words, read the examples together, then ask the learner to make their own example about their life. Correct it and have them say the corrected sentence.",
+  },
+  {
+    key: "practice",
+    short: "연습 문제",
+    ko: "연습 문제",
+    en: "Practice. Go through the fill-in-the-blank items on the board one by one: the learner says the whole sentence with the blank filled. Then do the speaking task on the board and talk about their answer.",
+  },
+  {
+    key: "free",
+    short: "자유 대화",
+    ko: "자유 대화",
+    en: "Free conversation about the unit topic and the learner's life. Use the unit's words and expressions naturally and give the learner chances to use them. This is the last lesson of the unit.",
+  },
+];
 
 /* ================================================================
    Claude 호출
@@ -100,6 +175,8 @@ async function ask({ system, messages, schema, effort = "low", maxTokens = 4000 
     system,
     messages,
     output_config: { effort },
+    // 앞부분(규칙·지난 대화)을 캐시해서 긴 대화의 요금을 줄입니다.
+    cache_control: { type: "ephemeral" },
     // 안전 분류기가 거절하면 서버가 알아서 다른 모델로 이어서 답하게 합니다.
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
@@ -110,13 +187,13 @@ async function ask({ system, messages, schema, effort = "low", maxTokens = 4000 
   if (res.stop_reason === "refusal") {
     throw new FriendlyError("이 문장에는 답할 수 없다고 합니다. 다른 말로 다시 해 보세요.");
   }
+  if (res.stop_reason === "max_tokens") {
+    throw new FriendlyError("답이 너무 길어서 잘렸습니다. 다시 시도해 주세요.");
+  }
   const text = res.content
     .filter((b) => b.type === "text")
     .map((b) => b.text)
     .join("");
-  if (res.stop_reason === "max_tokens") {
-    throw new FriendlyError("답이 너무 길어서 잘렸습니다. 다시 시도해 주세요.");
-  }
   if (!schema) return { text: text.trim() };
   try {
     return { text, data: JSON.parse(text) };
@@ -124,6 +201,22 @@ async function ask({ system, messages, schema, effort = "low", maxTokens = 4000 
     throw new FriendlyError("답을 읽지 못했습니다. 다시 시도해 주세요.");
   }
 }
+
+/* ---------- 응답 형식 ---------- */
+const CORRECTIONS = {
+  type: "array",
+  items: {
+    type: "object",
+    additionalProperties: false,
+    required: ["original", "corrected", "explanation", "category"],
+    properties: {
+      original: { type: "string" },
+      corrected: { type: "string" },
+      explanation: { type: "string" },
+      category: { type: "string", enum: Object.keys(CATEGORIES) },
+    },
+  },
+};
 
 const TEST_SCHEMA = {
   type: "object",
@@ -140,25 +233,143 @@ const TEST_SCHEMA = {
 const CHAT_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["corrections", "reply"],
+  required: ["corrections", "reply", "repeat_target", "new_facts"],
   properties: {
-    corrections: {
+    corrections: CORRECTIONS,
+    reply: { type: "string" },
+    repeat_target: { type: "string" },
+    new_facts: { type: "array", items: { type: "string" } },
+  },
+};
+
+const LESSON_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["corrections", "reply", "repeat_target", "board_note", "stage", "lesson_done", "summary", "homework", "new_facts"],
+  properties: {
+    corrections: CORRECTIONS,
+    reply: { type: "string" },
+    repeat_target: { type: "string" },
+    board_note: { type: "string" },
+    stage: { type: "string", enum: ["warmup", "review", "activity", "recap"] },
+    lesson_done: { type: "boolean" },
+    summary: { type: "string" },
+    homework: { type: "string" },
+    new_facts: { type: "array", items: { type: "string" } },
+  },
+};
+
+const UNIT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["topic", "title", "words", "expressions", "dialogue", "practice"],
+  properties: {
+    topic: { type: "string" },
+    title: { type: "string" },
+    words: {
       type: "array",
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["original", "corrected", "explanation"],
+        required: ["word", "meaning", "example"],
+        properties: { word: { type: "string" }, meaning: { type: "string" }, example: { type: "string" } },
+      },
+    },
+    expressions: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["pattern", "meaning", "examples"],
         properties: {
-          original: { type: "string" },
-          corrected: { type: "string" },
-          explanation: { type: "string" },
+          pattern: { type: "string" },
+          meaning: { type: "string" },
+          examples: { type: "array", items: { type: "string" } },
         },
       },
     },
-    reply: { type: "string" },
+    dialogue: {
+      type: "object",
+      additionalProperties: false,
+      required: ["situation", "lines"],
+      properties: {
+        situation: { type: "string" },
+        lines: {
+          type: "array",
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["speaker", "text"],
+            properties: { speaker: { type: "string" }, text: { type: "string" } },
+          },
+        },
+      },
+    },
+    practice: {
+      type: "object",
+      additionalProperties: false,
+      required: ["blanks", "task"],
+      properties: {
+        blanks: {
+          type: "array",
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["sentence", "answer"],
+            properties: { sentence: { type: "string" }, answer: { type: "string" } },
+          },
+        },
+        task: { type: "string" },
+      },
+    },
   },
 };
 
+/* ---------- 공통 프롬프트 조각 ---------- */
+function profileText() {
+  return state.profile.length ? state.profile.map((f) => "- " + f).join("\n") : "(nothing yet)";
+}
+
+function weakSpots() {
+  const counts = {};
+  for (const n of state.notes.slice(0, 80)) {
+    if (n.category) counts[n.category] = (counts[n.category] || 0) + 1;
+  }
+  return Object.entries(counts)
+    .filter(([k]) => k !== "how_to_say")
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3);
+}
+function weakSpotsText() {
+  const w = weakSpots();
+  return w.length ? w.map(([k, n]) => `${CATEGORY_EN[k]} (${n} times)`).join(", ") : "(not known yet)";
+}
+
+function correctionRules(cefr) {
+  return `Corrections (put them in "corrections"):
+- The learner speaks through speech recognition. Ignore punctuation, capitalization, filler words (uh, um), words repeated while hesitating, and obvious mis-hearings. Never correct those.
+- For each sentence that is grammatically wrong or clearly unnatural, add one item: original = the learner's sentence (lightly cleaned up), corrected = the natural version that stays as close to their words as possible, explanation = one short reason in simple English a ${cefr} learner understands, category = the main mistake type.
+- If the learner used Korean words or asked how to say something, put the natural English sentence in "corrected" with category "how_to_say".
+- ${["A1", "A2"].includes(cefr) ? "Only list mistakes that matter (tense, missing verb, wrong word, word order, articles that change the meaning). Skip tiny ones." : "Also list word choices that sound unnatural to a native speaker."}
+- If everything was fine, use an empty array.
+- Pay extra attention to the learner's frequent mistake types: ${weakSpotsText()}.`;
+}
+
+const TEACHING_STYLE = `Teaching style (like a good one-on-one video-call teacher):
+- Short turns: 1-3 sentences, one question at a time. Praise briefly ("Very good!", "Correct!", "That's better!").
+- When the learner makes an important mistake, say the correct sentence briefly in your reply and ask them to say it again; put that exact sentence in repeat_target. Don't do this for every small mistake; keep the conversation flowing. Don't give long grammar explanations unless asked.
+- When the learner can't find a word or describes it ("I don't know that word", "performance place"), guess and offer the word as a question ("A concert hall?").
+- When the meaning is unclear, ask what they mean before correcting ("Who is waiting for your girlfriend?").
+- If you can't understand them, say "Sorry, one more time?"
+- If they ask the difference between two expressions, explain with one simple situation for each.
+- If the learner is stuck (very short answers, "I don't know"), make it easier: give two choices or an example answer.
+- When the learner tells you about their life, react with real interest and ask a follow-up question.
+- You are an AI teacher: don't invent a personal life for yourself, but you can share facts about other countries and cultures.
+- Otherwise leave repeat_target as "".`;
+
+const FACT_RULES = `new_facts: short English facts about the learner's life that you newly learned from their latest message and that will be useful for future small talk (job, family, schedule, hobbies, likes), e.g. "Plays in an orchestra". Don't repeat facts already known. Don't record sensitive details (health, religion, politics, money, exact addresses). Usually [].`;
+
+/* ---------- 레벨 테스트 ---------- */
 const TEST_SYSTEM = `You are a friendly English placement interviewer talking with a Korean adult learner. Speak only English.
 
 Run a short spoken placement test:
@@ -175,28 +386,84 @@ Lines in [square brackets] come from the app, not from the learner.
 While the test is running: finished=false, level="", summary="".
 When the learner has answered ${TEST_QUESTIONS} questions: finished=true, level = their CEFR level (A1-C2; be realistic, not generous), summary = 2-3 sentences in simple English describing their strengths and what to practice, reply = a short, warm closing line.`;
 
+/* ---------- 자유 대화 ---------- */
 function chatSystem() {
   const cefr = state.level?.cefr || "A2";
   const scenario = SCENARIOS[state.scenario] || SCENARIOS.free;
-  return `You are a friendly English conversation partner for a Korean adult learner. Their level is CEFR ${cefr}.
+  return `You are a friendly English conversation partner and teacher for a Korean adult learner. Their level is CEFR ${cefr}.
 Placement notes: ${state.level?.summary || "none"}
+About the learner (use naturally in conversation):
+${profileText()}
 
 Today's situation: ${scenario.en}
 
-How to talk:
 - Speak ONLY English. Never write Korean, even if the learner uses Korean. (The app has its own translate button.)
 - Match the level: ${LEVEL_GUIDE[cefr]}
-- Keep it like a real conversation: 1-3 sentences per reply, and usually end with a question that keeps the learner talking.
-- If the learner is stuck (very short answers, "I don't know", long pauses written as "uh", "um"), make it easier: give two choices or an example answer they can copy.
-- If the learner asks what a word means, explain it in simple English with an example.
+- Usually end with a question that keeps the learner talking.
 
-Corrections (put them in "corrections", NOT in "reply"):
-- The learner speaks through speech recognition. Ignore punctuation, capitalization, filler words (uh, um), repeated words from hesitation, and obvious mis-hearings. Never correct those.
-- For each sentence that is grammatically wrong or clearly unnatural, add one item: original = the learner's sentence (lightly cleaned up), corrected = the natural version that stays as close to their words as possible, explanation = one short reason in simple English that a ${cefr} learner understands.
-- If the learner used Korean words or asked "how do I say ...", put the natural English sentence in "corrected" and explain briefly.
-- ${["A1", "A2"].includes(cefr) ? "Only correct mistakes that matter (wrong tense, missing verb, wrong word, word order). Skip tiny ones like a/the if the meaning is clear." : "Also flag word choices that sound unnatural to a native speaker."}
-- If everything was fine, use an empty array.
-- In "reply", do not talk about the mistakes. Just continue the conversation naturally (it's fine to reuse the correct form in your reply).
+${TEACHING_STYLE}
+
+${correctionRules(cefr)}
+
+${FACT_RULES}
+
+Lines in [square brackets] come from the app, not from the learner.`;
+}
+
+/* ---------- 수업 ---------- */
+function materialText(unit) {
+  if (!unit) return "";
+  return [
+    `Words:\n${unit.words.map((w, i) => `${i + 1}. ${w.word}: ${w.meaning} (e.g., ${w.example})`).join("\n")}`,
+    `Key expressions:\n${unit.expressions.map((e, i) => `${i + 1}. ${e.pattern}: ${e.meaning}. Examples: ${e.examples.join(" / ")}`).join("\n")}`,
+    `Dialogue (${unit.dialogue.situation}):\n${unit.dialogue.lines.map((l) => `${l.speaker}: ${l.text}`).join("\n")}`,
+    `Fill in the blanks:\n${unit.practice.blanks.map((b, i) => `${i + 1}. ${b.sentence} (answer: ${b.answer})`).join("\n")}`,
+    `Speaking task: ${unit.practice.task}`,
+  ].join("\n\n");
+}
+
+function lessonSystem() {
+  const cefr = state.level?.cefr || "A2";
+  const unit = state.course.unit;
+  const day = DAYS[state.lesson.day];
+  const minutes = state.settings.lessonMinutes;
+  const last = state.course.history[state.course.history.length - 1];
+  const earlierWords = state.course.history.length
+    ? [...new Set(state.course.history.flatMap((h) => h.words || []))].slice(-12).join(", ")
+    : "";
+  return `You are an English teacher giving a one-on-one lesson, like a video-call class but voice only, to a Korean adult learner at CEFR ${cefr}. Speak ONLY English, never Korean (the app has its own translate button).
+Placement notes: ${state.level?.summary || "none"}
+Match the level: ${LEVEL_GUIDE[cefr]}
+
+About the learner (remember and use naturally, especially in the warm-up):
+${profileText()}
+
+Course: unit "${unit.title}" (topic: ${unit.topic}). Today is lesson ${state.lesson.day + 1} of ${DAYS.length} in this unit.
+Unit material (the learner also sees it on their screen, the "board"):
+${materialText(unit)}
+
+Last lesson: ${last ? `${last.unit}, ${last.dayEn}. ${last.summary} Homework: ${last.homework}` : "This is the learner's first lesson. Skip the review step."}
+${earlierWords ? `Words and expressions from earlier lessons: ${earlierWords}` : ""}
+
+Lesson length: about ${minutes} minutes. Each learner message ends with an app note showing how many minutes have passed.
+
+Follow this lesson flow, one small step per message:
+1. warmup (about 3-6 minutes): greet them, ask how their day was or what they did, and keep asking follow-up questions about what they say. Bring up things you remember about them.
+2. When moving on, ask "Are you ready?" If they answer only "Yes" or "Yeah", ask for the full sentence: "Say 'Yes, I am.'" and set repeat_target to "Yes, I am."
+3. review: ask "What did we do last time?" and let them summarize in English (help them build the sentences). Then quiz 2-3 words or expressions from earlier lessons: give the meaning and let them say the word; if they are stuck, give the first letter as a hint.
+4. Before today's activity, ask one personal question that connects today's topic to their life.
+5. activity: ${day.en}
+6. If the learner brings up something interesting (their life, Korean culture), let a short side conversation happen, teach the words they need for it, then come back to the plan.
+7. recap: when about ${Math.max(minutes - 4, 5)} minutes have passed or the activity is finished, ask "What did we do today?" and let them summarize. Then give short homework and say goodbye warmly. In that final message set lesson_done=true, summary = 2-3 simple English sentences about what was practiced today, homework = the homework in one sentence. Before that, lesson_done=false and summary/homework are "".
+Set "stage" to the current step: warmup (steps 1-2), review (step 3), activity (steps 4-6), recap (step 7).
+
+Board: when it helps, write on the whiteboard with board_note: the learner's sentence and its correction, a new word with its meaning, or a pattern. Keep it short. Otherwise "".
+
+${TEACHING_STYLE}
+
+${correctionRules(cefr)}
+
+${FACT_RULES}
 
 Lines in [square brackets] come from the app, not from the learner.`;
 }
@@ -204,9 +471,11 @@ Lines in [square brackets] come from the app, not from the learner.`;
 /** 저장된 메시지 → API 메시지 */
 function toApi(list) {
   const recent = list.slice(-HISTORY_LIMIT);
-  // 첫 메시지는 user여야 합니다.
   while (recent.length && recent[0].role !== "user") recent.shift();
-  return recent.map((m) => ({ role: m.role, content: m.role === "assistant" ? m.raw || m.text : m.text }));
+  return recent.map((m) => ({
+    role: m.role,
+    content: m.role === "assistant" ? m.raw || m.text : m.meta ? `${m.text}\n${m.meta}` : m.text,
+  }));
 }
 
 /* ================================================================
@@ -220,6 +489,7 @@ const listener = {
   active: false,
   finals: "",
   interim: "",
+  _session: "",
   onUpdate: () => {},
   onDone: () => {},
   onError: () => {},
@@ -322,18 +592,41 @@ function stopSpeaking() {
   window.speechSynthesis?.cancel();
 }
 
+/* ---------- 따라 말하기 비교 ---------- */
+const norm = (s) => (s || "").toLowerCase().replace(/[^a-z0-9' ]/g, " ").replace(/\s+/g, " ").trim();
+function sameSentence(said, target) {
+  const a = norm(said).split(" ").filter(Boolean);
+  const b = norm(target).split(" ").filter(Boolean);
+  if (!b.length) return false;
+  if (b.length === 1) return a.includes(b[0]);
+  // 단어 단위 편집 거리
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+  }
+  return d[a.length][b.length] / b.length <= 0.2;
+}
+
 /* ================================================================
    화면
    ================================================================ */
 const app = document.getElementById("app");
-let tab = "chat"; // chat | notes | settings
+let tab = "lesson"; // lesson | chat | notes | settings
 let busy = false;
+let busyText = "";
 let errorMsg = "";
 let draft = "";
 let recording = false;
+let repeatTarget = ""; // 따라 말하기 중인 문장
 let liveText = "";
 let liveInterim = "";
-let practice = null; // { ids, i, shown }
+let practice = null; // 외우기 연습 상태
+let boardOpen = true;
+let noteFilter = "";
+let showLearned = false;
 const translations = {}; // key → 한국어
 const translating = new Set();
 
@@ -346,7 +639,7 @@ function h(tag, attrs = {}, ...children) {
     else if (k === "value") el.value = v;
     else el.setAttribute(k, v === true ? "" : v);
   }
-  for (const c of children.flat()) {
+  for (const c of children.flat(Infinity)) {
     if (c == null || c === false) continue;
     el.append(c instanceof Node ? c : document.createTextNode(String(c)));
   }
@@ -356,7 +649,18 @@ function h(tag, attrs = {}, ...children) {
 function mode() {
   if (!state.apiKey) return "setup";
   if (!state.level) return "test";
-  return "chat";
+  return "ready";
+}
+
+/** 지금 화면이 다루는 대화 목록 */
+function ctx() {
+  if (mode() === "test") return "test";
+  return tab === "chat" ? "chat" : "lesson";
+}
+function listFor(c) {
+  if (c === "test") return state.test;
+  if (c === "chat") return state.chat;
+  return state.lesson?.messages || [];
 }
 
 function render() {
@@ -371,23 +675,28 @@ function render() {
   if (m === "setup") return app.append(renderSetup());
 
   const pending = state.notes.filter((n) => !n.learned).length;
+  const tabBtn = (id, label, extra) =>
+    h("button", { class: tab === id ? "on" : "", onclick: () => go(id) }, label, extra || null);
   app.append(
     h("nav", { class: "tabs" },
-      h("button", { class: tab === "chat" ? "on" : "", onclick: () => go("chat") }, m === "test" ? "레벨 테스트" : "대화"),
-      h("button", { class: tab === "notes" ? "on" : "", onclick: () => go("notes") },
-        "문장 노트", pending ? h("span", { class: "count" }, pending) : null),
-      h("button", { class: tab === "settings" ? "on" : "", onclick: () => go("settings") }, "설정"),
+      m === "test" ? tabBtn("lesson", "레벨 테스트") : [tabBtn("lesson", "수업"), tabBtn("chat", "자유 대화")],
+      tabBtn("notes", "문장 노트", pending ? h("span", { class: "count" }, pending) : null),
+      tabBtn("settings", "설정"),
     ),
   );
   if (tab === "notes") app.append(renderNotes());
   else if (tab === "settings") app.append(renderSettings());
-  else app.append(...renderChat(m));
+  else if (m === "test") app.append(...renderConversation("test"));
+  else if (tab === "chat") app.append(...renderConversation("chat"));
+  else app.append(...renderLessonTab());
 }
 
 function go(t) {
   if (recording) finishRecording();
   tab = t;
   practice = null;
+  errorMsg = "";
+  if (t === "chat" && mode() === "ready" && !state.chat.length && !busy) return startChat();
   render();
 }
 
@@ -396,16 +705,17 @@ function renderSetup() {
   let key = "";
   return h("div", { class: "page" },
     h("div", { class: "card" },
-      h("h2", {}, "영어로만 말하는 회화 연습"),
-      h("p", {}, "먼저 짧은 레벨 테스트(5문항)로 영어 실력을 확인하고, 그 수준에 맞춰 영어로 대화합니다."),
+      h("h2", {}, "영어로만 말하는 회화 수업"),
+      h("p", {}, "먼저 짧은 레벨 테스트(5문항)로 영어 실력을 확인하고, 그 수준에 맞춰 1:1 수업을 합니다."),
+      h("p", {}, "수업은 근황 대화 → 지난 시간 복습 → 오늘 활동(새 단어, 문장 만들기, 대화문, 핵심 표현, 연습 문제) → 정리 순서로 진행돼요."),
       h("p", {}, "🎤 버튼을 누르고 천천히 말한 다음, 다 말했으면 다시 누르세요. 중간에 생각하느라 멈춰도 끊기지 않습니다."),
       h("p", {}, "틀리거나 어색한 문장은 고쳐서 보여주고, ", h("b", {}, "문장 노트"), "에 모아서 외울 수 있게 해 줍니다."),
     ),
     h("div", { class: "card" },
       h("h2", {}, "Claude API 키"),
       h("p", { class: "muted" },
-        "대화는 Anthropic의 Claude가 합니다. console.anthropic.com 에서 API 키를 만들어 넣어 주세요. ",
-        "키는 이 기기의 브라우저에만 저장되고, Anthropic 서버로만 보내집니다."),
+        "수업은 Anthropic의 Claude가 합니다. console.anthropic.com 에서 API 키를 만들어 넣어 주세요. ",
+        "키는 이 기기의 브라우저에만 저장되고, Anthropic 서버로만 보내집니다. 쓴 만큼 API 요금이 나갑니다."),
       h("label", { class: "field" },
         h("span", {}, "API 키"),
         h("input", { type: "password", placeholder: "sk-ant-...", autocomplete: "off", oninput: (e) => (key = e.target.value.trim()) }),
@@ -417,90 +727,119 @@ function renderSetup() {
           state.apiKey = key;
           save();
           if (!state.level) startTest();
-          else startChat();
+          else render();
         },
       }, "시작하기"),
     ),
   );
 }
 
-/* ---------- 대화 / 레벨 테스트 ---------- */
-function renderChat(m) {
-  const list = m === "test" ? state.test : state.chat;
+/* ---------- 대화 화면 (레벨 테스트 · 자유 대화 · 수업 공통) ---------- */
+function renderConversation(c, { banner, board, after } = {}) {
+  const list = listFor(c);
   const chat = h("div", { class: "chat", id: "chat" });
 
-  if (m === "test") {
+  if (banner) chat.append(banner);
+  else if (c === "test") {
     chat.append(h("div", { class: "banner" },
       "📝 레벨 테스트: 질문 5개에 영어로 답해 주세요. 모르면 아는 단어만 말해도 괜찮아요. ",
       "질문을 못 알아들었으면 \"Sorry, can you say that again?\" 이라고 말해 보세요."));
-  } else {
+  } else if (c === "chat") {
     chat.append(h("div", { class: "banner" },
       `💬 ${SCENARIOS[state.scenario]?.ko || "자유 대화"} · 레벨 ${state.level.cefr} — `,
       h("a", { href: "#", onclick: (e) => { e.preventDefault(); openNewChat(); } }, "다른 상황으로 새 대화")));
   }
 
+  let lastAssistant = -1;
+  list.forEach((m, i) => { if (m.role === "assistant") lastAssistant = i; });
   list.forEach((msg, idx) => {
     if (msg.hidden) return;
-    chat.append(renderMessage(msg, idx, m));
+    chat.append(renderMessage(msg, idx, c, idx === lastAssistant));
   });
 
-  if (m === "test" && state.pendingLevel) chat.append(renderLevelResult());
-  if (busy) chat.append(h("div", { class: "msg tutor" }, h("div", { class: "bubble typing" }, h("i"), h("i"), h("i"))));
+  if (c === "test" && state.pendingLevel) chat.append(renderLevelResult());
+  if (after) chat.append(after);
+  if (busy) {
+    chat.append(h("div", { class: "msg tutor" },
+      h("div", { class: "bubble typing" }, h("i"), h("i"), h("i")),
+      busyText ? h("div", { class: "muted", style: "margin-top:4px" }, busyText) : null));
+  }
   if (errorMsg) {
     chat.append(h("div", { class: "error" }, errorMsg, " ",
       h("button", { class: "btn", onclick: retry }, "다시 시도")));
   }
 
   requestAnimationFrame(() => { chat.scrollTop = chat.scrollHeight; });
-  const done = m === "test" && state.pendingLevel;
-  return [chat, done ? h("div") : renderComposer(m)];
+  const closed = (c === "test" && state.pendingLevel) || (c === "lesson" && state.lesson?.done);
+  return [board || null, chat, closed ? h("div") : renderComposer(c)].filter(Boolean);
 }
 
-function renderMessage(msg, idx, m) {
+function translateBtn(key, text) {
+  return h("button", { class: "tool", onclick: () => toggleTranslate(key, text) },
+    translating.has(key) ? "번역 중…" : translations[key] ? "번역 닫기" : "🇰🇷 무슨 뜻?");
+}
+
+function renderMessage(msg, idx, c, isLastAssistant) {
   if (msg.role === "assistant") {
-    const key = `${m}-${idx}`;
+    const key = `${c}-${idx}-${msg.text.length}`;
+    const showRepeat = msg.repeat_target && isLastAssistant && !busy && c !== "test";
     return h("div", { class: "msg tutor" },
       h("div", { class: "bubble" }, msg.text),
       h("div", { class: "tools" },
         h("button", { class: "tool", onclick: () => speak(msg.text) }, "🔊 듣기"),
-        h("button", { class: "tool", onclick: () => toggleTranslate(key, msg.text) },
-          translating.has(key) ? "번역 중…" : translations[key] ? "번역 닫기" : "🇰🇷 무슨 뜻?"),
+        translateBtn(key, msg.text),
       ),
       translations[key] ? h("div", { class: "ko" }, translations[key]) : null,
+      msg.board_note ? h("div", { class: "board-note" }, h("span", { class: "board-tag" }, "📝 칠판"), msg.board_note) : null,
+      showRepeat
+        ? h("div", { class: "repeat" },
+            h("div", { class: "repeat-label" }, "🗣 따라 말해 보세요"),
+            h("div", { class: "repeat-text" }, msg.repeat_target),
+            h("div", { class: "row" },
+              h("button", { class: "btn", onclick: () => speak(msg.repeat_target) }, "🔊 듣기"),
+              listener.supported
+                ? h("button", { class: "btn primary", onclick: () => startRecording(msg.repeat_target) }, "🎤 따라 말하기")
+                : h("span", { class: "muted" }, "아래 입력칸에 써서 보내도 돼요"),
+            ))
+        : null,
     );
   }
   const wrap = h("div", { class: "msg user" }, h("div", { class: "bubble" }, msg.text));
+  if (msg.repeat) {
+    wrap.append(h("div", { class: msg.repeatOk ? "ok-note" : "warn-note" },
+      msg.repeatOk ? "✓ 잘 따라 말했어요" : `들린 말이 조금 달라요 — 목표: "${msg.repeat}"`));
+  }
   if (msg.corrections?.length) {
-    msg.corrections.forEach((c, ci) => {
-      const key = `fix-${m}-${idx}-${ci}`;
+    msg.corrections.forEach((cr, ci) => {
+      const key = `fix-${c}-${idx}-${ci}`;
       wrap.append(h("div", { class: "fix" },
-        h("div", { class: "was" }, h("span", { class: "mark" }, "✗"), c.original),
-        h("div", { class: "now" }, h("span", { class: "mark" }, "✓"), c.corrected),
-        h("div", { class: "why" }, c.explanation),
+        h("div", { class: "was" }, h("span", { class: "mark" }, "✗"), cr.original),
+        h("div", { class: "now" }, h("span", { class: "mark" }, "✓"), cr.corrected),
+        h("div", { class: "why" }, cr.explanation, cr.category ? h("span", { class: "cat" }, CATEGORIES[cr.category] || "") : null),
         translations[key] ? h("div", { class: "ko" }, translations[key]) : null,
         h("div", { class: "tools" },
-          h("button", { class: "tool", onclick: () => speak(c.corrected) }, "🔊 바른 문장 듣기"),
-          h("button", { class: "tool", onclick: () => toggleTranslate(key, `${c.corrected}\n(${c.explanation})`) },
-            translating.has(key) ? "번역 중…" : translations[key] ? "번역 닫기" : "🇰🇷 무슨 뜻?"),
+          h("button", { class: "tool", onclick: () => speak(cr.corrected) }, "🔊 바른 문장 듣기"),
+          translateBtn(key, `${cr.corrected}\n(${cr.explanation})`),
         ),
       ));
     });
     wrap.append(h("div", { class: "ok-note" }, "📒 문장 노트에 저장했어요"));
-  } else if (msg.checked && m === "chat") {
+  } else if (msg.checked && c !== "test" && !msg.repeat) {
     wrap.append(h("div", { class: "ok-note" }, "👍 Good!"));
   }
   return wrap;
 }
 
-function renderComposer(m) {
+function renderComposer(c) {
   const box = h("div", { class: "composer" });
   if (recording) {
     box.append(
-      h("div", { class: "live-hint" }, "● 듣고 있어요 — 천천히 말하세요. 다 말했으면 🎤를 다시 누르세요."),
-      h("div", { class: "live", id: "live" },
-        liveText, " ", h("span", { class: "interim" }, liveInterim)),
+      h("div", { class: "live-hint" },
+        repeatTarget ? `● 따라 말하기: "${repeatTarget}" — 다 말했으면 ■를 누르세요.` : "● 듣고 있어요 — 천천히 말하세요. 다 말했으면 ■를 누르세요."),
+      h("div", { class: "live", id: "live" }, liveText, " ", h("span", { class: "interim" }, liveInterim)),
     );
   }
+  const sendBtn = h("button", { class: "send", disabled: busy || recording || !draft.trim(), onclick: () => send() }, "보내기");
   const ta = h("textarea", {
     id: "draft",
     rows: 1,
@@ -518,14 +857,13 @@ function renderComposer(m) {
     disabled: !listener.supported || (busy && !recording),
     onclick: () => (recording ? finishRecording() : startRecording()),
   }, recording ? "■" : "🎤");
-  const sendBtn = h("button", { class: "send", disabled: busy || recording || !draft.trim(), onclick: send }, "보내기");
   box.append(h("div", { class: "compose-row" }, micBtn, ta, sendBtn));
   box.append(h("div", { class: "compose-help" },
     !listener.supported
       ? "이 브라우저는 음성 인식을 지원하지 않습니다. 크롬이나 사파리에서 열면 말로 할 수 있어요."
-      : recording ? "버튼을 다시 누를 때까지 계속 듣습니다."
-      : state.settings.autoSend ? "🎤 누르고 말하기 → 다 말하면 다시 누르기 → 바로 보냅니다"
-      : "🎤 누르고 말하기 → 다 말하면 다시 누르기 → 글자 확인 후 보내기"));
+      : recording ? "■를 누를 때까지 계속 듣습니다. 생각하느라 멈춰도 괜찮아요."
+      : state.settings.autoSend ? "🎤 누르고 말하기 → 다 말하면 ■ 누르기 → 바로 보냅니다"
+      : "🎤 누르고 말하기 → 다 말하면 ■ 누르기 → 글자 확인 후 보내기"));
   requestAnimationFrame(() => autoGrow(ta));
   return box;
 }
@@ -536,13 +874,14 @@ function autoGrow(ta) {
   ta.style.height = Math.min(ta.scrollHeight, 140) + "px";
 }
 
-function startRecording() {
+function startRecording(target = "") {
   stopSpeaking();
   errorMsg = "";
   recording = true;
-  liveText = draft.trim();
+  repeatTarget = target;
+  const prefix = target ? "" : draft.trim();
+  liveText = prefix;
   liveInterim = "";
-  const prefix = draft.trim();
   listener.onUpdate = (text, interim) => {
     liveText = [prefix, text].filter(Boolean).join(" ");
     liveInterim = interim;
@@ -551,13 +890,20 @@ function startRecording() {
   };
   listener.onDone = (text) => {
     recording = false;
-    draft = [prefix, text].filter(Boolean).join(" ").trim();
+    const said = [prefix, text].filter(Boolean).join(" ").trim();
+    if (target) {
+      repeatTarget = "";
+      if (said) return send(said, target);
+      return render();
+    }
+    draft = said;
     render();
     if (state.settings.autoSend && draft) send();
     else document.getElementById("draft")?.focus();
   };
   listener.onError = (msg) => {
     recording = false;
+    repeatTarget = "";
     errorMsg = msg;
     render();
   };
@@ -565,6 +911,7 @@ function startRecording() {
     listener.start();
   } catch (e) {
     recording = false;
+    repeatTarget = "";
     errorMsg = "음성 인식을 시작하지 못했습니다: " + e.message;
   }
   render();
@@ -575,34 +922,52 @@ function finishRecording() {
 }
 
 /* ---------- 보내기 ---------- */
-async function send() {
-  const text = draft.trim();
+async function send(textArg, repeat = "") {
+  const text = (textArg ?? draft).trim();
   if (!text || busy) return;
-  const m = mode();
-  const list = m === "test" ? state.test : state.chat;
-  list.push({ role: "user", text });
-  draft = "";
+  const c = ctx();
+  const msg = { role: "user", text };
+  if (repeat) {
+    msg.repeat = repeat;
+    msg.repeatOk = sameSentence(text, repeat);
+  }
+  if (c === "lesson") {
+    const L = state.lesson;
+    const now = Date.now();
+    // 자리를 비웠던 시간은 빼고, 실제로 수업한 시간만 셉니다.
+    L.elapsed = (L.elapsed || 0) + Math.min(now - (L.last || now), 3 * 60000);
+    L.last = now;
+    const min = Math.floor(L.elapsed / 60000);
+    msg.meta = `[app: ${min} of ${state.settings.lessonMinutes} minutes passed${repeat ? `; the learner was repeating "${repeat}"` : ""}]`;
+  } else if (repeat) {
+    msg.meta = `[app: the learner was repeating "${repeat}"]`;
+  }
+  listFor(c).push(msg);
+  if (!textArg) draft = "";
   save();
-  await respond(m);
+  await respond(c);
 }
 
 function retry() {
   errorMsg = "";
-  respond(mode());
+  respond(ctx());
 }
 
-async function respond(m) {
+async function respond(c, text = "") {
   busy = true;
+  busyText = text;
   errorMsg = "";
   render();
   try {
-    if (m === "test") await respondTest();
-    else await respondChat();
+    if (c === "test") await respondTest();
+    else if (c === "chat") await respondChat();
+    else await respondLesson();
   } catch (err) {
     console.error(err);
     errorMsg = explainError(err);
   } finally {
     busy = false;
+    busyText = "";
     save();
     render();
   }
@@ -627,33 +992,63 @@ async function respondTest() {
   if (state.settings.autoSpeak) speak(data.reply);
 }
 
-async function respondChat() {
-  const last = [...state.chat].reverse().find((x) => x.role === "user");
-  const { text, data } = await ask({ system: chatSystem(), messages: toApi(state.chat), schema: CHAT_SCHEMA });
+/** 학생 메시지에 교정 붙이고, 노트·기억 저장 */
+function applyTurn(list, data) {
+  const last = [...list].reverse().find((x) => x.role === "user");
   const corrections = (data.corrections || []).filter(
-    (c) => c.corrected && norm(c.original) !== norm(c.corrected),
+    (cr) => cr.corrected && norm(cr.original) !== norm(cr.corrected),
   );
   if (last && !last.hidden) {
     last.corrections = corrections;
     last.checked = true;
-    for (const c of corrections) addNote(c);
+    for (const cr of corrections) addNote(cr);
   }
-  state.chat.push({ role: "assistant", text: data.reply, raw: text });
+  for (const f of data.new_facts || []) addFact(f);
+}
+
+async function respondChat() {
+  const { text, data } = await ask({ system: chatSystem(), messages: toApi(state.chat), schema: CHAT_SCHEMA });
+  applyTurn(state.chat, data);
+  state.chat.push({ role: "assistant", text: data.reply, raw: text, repeat_target: data.repeat_target || "" });
   if (state.settings.autoSpeak) speak(data.reply);
 }
 
-const norm = (s) => (s || "").toLowerCase().replace(/[^a-z0-9' ]/g, "").replace(/\s+/g, " ").trim();
+async function respondLesson() {
+  const L = state.lesson;
+  const { text, data } = await ask({ system: lessonSystem(), messages: toApi(L.messages), schema: LESSON_SCHEMA });
+  applyTurn(L.messages, data);
+  L.messages.push({
+    role: "assistant",
+    text: data.reply,
+    raw: text,
+    repeat_target: data.repeat_target || "",
+    board_note: data.board_note || "",
+    stage: data.stage,
+  });
+  L.stage = data.stage;
+  L.last = Date.now();
+  if (data.lesson_done) finishLesson(data);
+  if (state.settings.autoSpeak) speak(data.reply);
+}
 
-function addNote(c) {
-  if (state.notes.some((n) => norm(n.corrected) === norm(c.corrected))) return;
+function addNote(cr) {
+  if (state.notes.some((n) => norm(n.corrected) === norm(cr.corrected))) return;
   state.notes.unshift({
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-    original: c.original,
-    corrected: c.corrected,
-    explanation: c.explanation,
+    original: cr.original,
+    corrected: cr.corrected,
+    explanation: cr.explanation,
+    category: cr.category || "other",
     created: Date.now(),
     learned: false,
   });
+}
+
+function addFact(f) {
+  const fact = (f || "").trim();
+  if (!fact || state.profile.some((x) => norm(x) === norm(fact))) return;
+  state.profile.push(fact);
+  if (state.profile.length > MAX_FACTS) state.profile.splice(0, state.profile.length - MAX_FACTS);
 }
 
 /* ---------- 번역 (필요할 때만) ---------- */
@@ -681,7 +1076,7 @@ async function toggleTranslate(key, text) {
   }
 }
 
-/* ---------- 레벨 결과 ---------- */
+/* ---------- 레벨 테스트 결과 ---------- */
 function renderLevelResult() {
   const lv = state.pendingLevel;
   const key = "level-summary";
@@ -696,26 +1091,27 @@ function renderLevelResult() {
         translating.has(key) ? "번역 중…" : translations[key] ? "번역 닫기" : "🇰🇷 무슨 뜻?"),
       h("button", { class: "btn", onclick: () => speak(lv.summary) }, "🔊 듣기"),
     ),
-    h("button", { class: "btn primary big", style: "margin-top:14px", onclick: acceptLevel }, "이 레벨로 대화 시작하기"),
+    h("button", { class: "btn primary big", style: "margin-top:14px", onclick: acceptLevel }, "이 레벨로 수업 시작하기"),
   );
 }
 
 function acceptLevel() {
   state.level = state.pendingLevel;
   delete state.pendingLevel;
-  state.chat = [];
   save();
-  startChat();
+  tab = "lesson";
+  render();
 }
 
 function startTest() {
   state.test = [{ role: "user", text: "[The learner is ready. Greet them in one short sentence and ask the first, very easy question.]", hidden: true }];
   delete state.pendingLevel;
   save();
-  tab = "chat";
+  tab = "lesson";
   respond("test");
 }
 
+/* ---------- 자유 대화 ---------- */
 function startChat() {
   state.chat = [{ role: "user", text: "[A new conversation starts. Greet the learner briefly and open the situation with an easy first question.]", hidden: true }];
   save();
@@ -740,8 +1136,262 @@ function openNewChat() {
   app.replaceChildren(app.firstChild, app.children[1], page);
 }
 
-/* ---------- 문장 노트 ---------- */
-let showLearned = false;
+/* ================================================================
+   수업
+   ================================================================ */
+function renderLessonTab() {
+  const L = state.lesson;
+  if (L && !L.done) return renderLessonLive();
+  if (L && L.done) return [renderRecap()];
+  return [renderCourseHome()];
+}
+
+function renderCourseHome() {
+  const co = state.course;
+  const page = h("div", { class: "page" });
+  const day = DAYS[co.day];
+  page.append(h("div", { class: "card" },
+    h("h2", {}, co.unit ? `단원: ${co.unit.title}` : "1:1 영어 수업"),
+    co.unit
+      ? h("p", {}, `다음 수업: ${co.day + 1}/${DAYS.length} · ${day.ko}`)
+      : h("p", {}, co.history.length ? "새 단원을 시작할 차례예요." : "첫 수업을 시작해 볼까요? 근황 대화부터 시작해요."),
+    h("p", { class: "muted" },
+      `수업 길이 약 ${state.settings.lessonMinutes}분 · 근황 대화 → 지난 시간 복습 → 오늘 활동 → 정리`),
+    renderDayDots(),
+    h("button", { class: "btn primary big", style: "margin-top:12px", disabled: busy, onclick: startLesson },
+      busy ? busyText || "준비 중…" : co.unit ? "수업 시작" : "새 단원 시작"),
+    errorMsg ? h("div", { class: "error" }, errorMsg) : null,
+  ));
+
+  if (co.history.length) {
+    page.append(h("div", { class: "card" },
+      h("h2", {}, "지난 수업"),
+      [...co.history].reverse().slice(0, 12).map((x) =>
+        h("div", { class: "hist" },
+          h("div", { class: "hist-head" }, `${new Date(x.date).toLocaleDateString("ko-KR")} · ${x.unit} · ${x.dayKo}`),
+          h("div", {}, x.summary),
+          x.homework ? h("div", { class: "muted" }, "숙제: " + x.homework) : null,
+        )),
+    ));
+  }
+  return page;
+}
+
+function renderDayDots() {
+  const co = state.course;
+  return h("div", { class: "days" },
+    DAYS.map((d, i) => h("div", {
+      class: "day" + (co.unit && i < co.day ? " done" : "") + (co.unit && i === co.day ? " now" : ""),
+      title: d.ko,
+    }, h("b", {}, i + 1), d.short)));
+}
+
+async function startLesson() {
+  if (busy) return;
+  const co = state.course;
+  errorMsg = "";
+  if (!co.unit) {
+    busy = true;
+    busyText = "오늘 수업 자료를 만드는 중… (30초쯤 걸려요)";
+    render();
+    try {
+      co.unit = await makeUnit();
+      co.day = 0;
+      save();
+    } catch (err) {
+      console.error(err);
+      errorMsg = explainError(err);
+      busy = false;
+      busyText = "";
+      return render();
+    }
+    busy = false;
+    busyText = "";
+  }
+  state.lesson = {
+    day: co.day,
+    unitTitle: co.unit.title,
+    messages: [{ role: "user", text: "[app: The lesson starts now. 0 minutes passed. Greet the learner and start the warm-up.]", hidden: true }],
+    elapsed: 0,
+    last: Date.now(),
+    done: false,
+    recap: null,
+    started: Date.now(),
+  };
+  boardOpen = co.day !== 5;
+  save();
+  respond("lesson");
+}
+
+async function makeUnit() {
+  const cefr = state.level?.cefr || "A2";
+  const used = state.course.usedTopics;
+  const { data } = await ask({
+    system: `You write original course material for a one-on-one English conversation course for a Korean adult learner at CEFR ${cefr}. ${LEVEL_GUIDE[cefr]} Everything is in English.`,
+    messages: [{
+      role: "user",
+      content: `Make the next unit.
+Topics already done: ${used.length ? used.join(", ") : "none"}.
+What we know about the learner (use it to make the material feel personal, but keep the dialogue about other people):
+${profileText()}
+Learner's frequent mistake types (let the key expressions help with one of these if it fits): ${weakSpotsText()}
+
+Choose a practical everyday topic for small talk that has not been done, for example: describing age, size, appearance, personality, daily routine, food and taste, travel, shopping, work and schedules, hobbies, weather and seasons, feelings, plans and the future, past experiences, places in town, holidays and culture.
+
+Requirements:
+- topic: a few words; title: a short, friendly unit title.
+- words: exactly 4 useful words for the topic at the learner's level, each with a simple English meaning and one example sentence.
+- expressions: exactly 2 key expressions (a grammar pattern or a useful phrase), each with a short, simple explanation and 2 examples.
+- dialogue: a short situation description and a natural dialogue of 8-10 lines between 2 people with first names, using the words and expressions.
+- practice.blanks: exactly 5 sentences from the dialogue with one word or phrase replaced by "____", and the answer.
+- practice.task: one speaking task about the topic (e.g., describe someone, compare two things, tell a short story).`,
+    }],
+    schema: UNIT_SCHEMA,
+    effort: "medium",
+    maxTokens: 8000,
+  });
+  return data;
+}
+
+function finishLesson(data) {
+  const L = state.lesson;
+  const co = state.course;
+  L.done = true;
+  L.recap = { summary: data.summary, homework: data.homework };
+  const dayInfo = DAYS[L.day];
+  co.history.push({
+    date: Date.now(),
+    unit: co.unit.title,
+    topic: co.unit.topic,
+    day: L.day,
+    dayKo: dayInfo.ko,
+    dayEn: dayInfo.key,
+    summary: data.summary,
+    homework: data.homework,
+    words: [...co.unit.words.map((w) => w.word), ...co.unit.expressions.map((e) => e.pattern)],
+  });
+  if (co.history.length > 100) co.history.splice(0, co.history.length - 100);
+  co.day = L.day + 1;
+  if (co.day >= DAYS.length) {
+    co.usedTopics.push(co.unit.topic);
+    co.unit = null;
+    co.day = 0;
+  }
+}
+
+function lessonMinutesNow() {
+  const L = state.lesson;
+  return Math.floor((L.elapsed || 0) / 60000);
+}
+
+const STAGE_KO = { warmup: "근황 대화", review: "복습", activity: "오늘 활동", recap: "정리" };
+
+function renderLessonLive() {
+  const L = state.lesson;
+  const unit = state.course.unit;
+  const day = DAYS[L.day];
+  const head = h("div", { class: "lesson-bar" },
+    h("div", { class: "lesson-title" }, `${unit?.title || L.unitTitle} · ${L.day + 1}/${DAYS.length} ${day.ko}`),
+    h("div", { class: "lesson-meta" },
+      L.stage ? h("span", { class: "stage" }, STAGE_KO[L.stage] || "") : null,
+      h("span", {}, `⏱ ${lessonMinutesNow()} / ${state.settings.lessonMinutes}분`),
+      h("button", { class: "tool", onclick: () => { boardOpen = !boardOpen; render(); } }, boardOpen ? "칠판 접기" : "📋 칠판 보기"),
+      h("button", { class: "tool", onclick: endLessonEarly }, "그만하기"),
+    ),
+  );
+  const board = boardOpen ? renderBoard(unit, L) : null;
+  return renderConversation("lesson", {
+    banner: h("div", {}),
+    board: h("div", {}, head, board),
+  });
+}
+
+function renderBoard(unit, L) {
+  if (!unit) return null;
+  const key = DAYS[L.day].key;
+  const box = h("div", { class: "board" });
+  const add = (...xs) => box.append(...xs.flat(Infinity).filter(Boolean));
+  if (key === "words" || key === "sentences") {
+    add(h("div", { class: "board-h" }, "오늘의 단어"),
+      unit.words.map((w) => h("div", { class: "board-item" },
+        h("button", { class: "tool", onclick: () => speak(w.word) }, "🔊"),
+        h("b", {}, w.word), " — ", w.meaning,
+        key === "words" ? h("span", { class: "board-ex" }, " · " + w.example) : null)));
+  } else if (key === "dialogue") {
+    add(h("div", { class: "board-h" }, `대화문 — ${unit.dialogue.situation}`),
+      unit.dialogue.lines.map((l) => h("div", { class: "board-line" }, h("b", {}, l.speaker + ": "), l.text)));
+  } else if (key === "expressions") {
+    add(h("div", { class: "board-h" }, "핵심 표현"),
+      unit.expressions.map((e) => h("div", { class: "board-item" },
+        h("b", {}, e.pattern), h("div", { class: "board-ex" }, e.meaning),
+        e.examples.map((x) => h("div", { class: "board-ex" }, "• " + x)))));
+  } else if (key === "practice") {
+    add(h("div", { class: "board-h" }, "빈칸 채우기"),
+      unit.practice.blanks.map((b, i) => h("div", { class: "board-line" }, `${i + 1}. ${b.sentence}`)),
+      h("div", { class: "board-h", style: "margin-top:8px" }, "말하기 과제"),
+      h("div", { class: "board-line" }, unit.practice.task));
+  } else {
+    add(h("div", { class: "board-h" }, `오늘은 자유 대화 — 주제: ${unit.topic}`),
+      h("div", { class: "board-ex" }, "써 보면 좋은 단어: " + unit.words.map((w) => w.word).join(", ")),
+      h("div", { class: "board-ex" }, "써 보면 좋은 표현: " + unit.expressions.map((e) => e.pattern).join(" / ")));
+  }
+  const notes = L.messages.filter((m) => m.board_note).map((m) => m.board_note);
+  if (notes.length) {
+    add(h("div", { class: "board-h", style: "margin-top:8px" }, "선생님 메모"),
+      notes.slice(-6).map((n) => h("div", { class: "board-line" }, n)));
+  }
+  return box;
+}
+
+function endLessonEarly() {
+  if (!confirm("수업을 여기서 끝낼까요? 이번 수업은 완료로 치지 않고, 다음에 같은 수업을 다시 해요.")) return;
+  if (recording) finishRecording();
+  state.lesson = null;
+  save();
+  render();
+}
+
+function renderRecap() {
+  const L = state.lesson;
+  const todays = L.messages.filter((m) => m.role === "user" && m.corrections?.length).flatMap((m) => m.corrections);
+  const notes = L.messages.filter((m) => m.board_note).map((m) => m.board_note);
+  const co = state.course;
+  const lastWords = [...L.messages].reverse().find((m) => m.role === "assistant")?.text || "";
+  const nextLabel = co.unit ? `다음 수업 시작 (${co.day + 1}/${DAYS.length} ${DAYS[co.day].ko})` : "새 단원 시작";
+  return h("div", { class: "page" },
+    h("div", { class: "card" },
+      h("h2", {}, "🎉 오늘 수업 끝!"),
+      h("p", { class: "muted" }, `${L.unitTitle} · ${DAYS[L.day].ko} · 약 ${lessonMinutesNow()}분`),
+      lastWords ? h("div", { class: "bubble", style: "max-width:none; background:var(--brand-soft); margin:8px 0" }, lastWords) : null,
+      h("p", {}, L.recap?.summary),
+      L.recap?.homework ? h("p", {}, h("b", {}, "숙제: "), L.recap.homework) : null,
+      h("div", { class: "row" },
+        h("button", { class: "btn", onclick: () => speak(`${L.recap?.summary || ""} ${L.recap?.homework || ""}`) }, "🔊 듣기"),
+        translateBtn("recap", `${L.recap?.summary || ""}\nHomework: ${L.recap?.homework || ""}`)),
+      translations.recap ? h("div", { class: "ko", style: "max-width:none" }, translations.recap) : null,
+    ),
+    notes.length ? h("div", { class: "card" },
+      h("h2", {}, "📋 오늘의 칠판"),
+      notes.map((n) => h("div", { class: "board-line" }, n))) : null,
+    h("div", { class: "card" },
+      h("h2", {}, `오늘 고친 문장 ${todays.length}개`),
+      todays.length
+        ? todays.map((cr) => h("div", { class: "note" },
+            h("div", { class: "now" }, cr.corrected),
+            h("div", { class: "was" }, cr.original),
+            h("div", { class: "why" }, cr.explanation),
+            h("div", { class: "tools" }, h("button", { class: "tool", onclick: () => speak(cr.corrected) }, "🔊 듣기"))))
+        : h("p", { class: "muted" }, "고칠 문장이 없었어요. 잘했어요!"),
+      todays.length ? h("p", { class: "muted" }, "모두 문장 노트에 저장했어요.") : null,
+    ),
+    h("button", { class: "btn primary big", disabled: busy, onclick: startLesson }, nextLabel),
+    h("button", { class: "btn big", style: "margin-top:8px", onclick: () => { state.lesson = null; save(); render(); } }, "수업 목록으로"),
+  );
+}
+
+/* ================================================================
+   문장 노트
+   ================================================================ */
 function renderNotes() {
   if (practice) return renderPractice();
   const page = h("div", { class: "page" });
@@ -751,10 +1401,14 @@ function renderNotes() {
   if (!state.notes.length) {
     page.append(h("div", { class: "card" },
       h("h2", {}, "문장 노트"),
-      h("p", {}, "대화하면서 틀리거나 어색했던 문장을 바르게 고쳐서 여기에 모아 둡니다."),
-      h("p", { class: "muted" }, "아직 저장된 문장이 없어요. 대화를 시작해 보세요!")));
+      h("p", {}, "수업과 대화에서 틀리거나 어색했던 문장을 바르게 고쳐서 여기에 모아 둡니다."),
+      h("p", { class: "muted" }, "아직 저장된 문장이 없어요.")));
     return page;
   }
+
+  const counts = {};
+  for (const n of state.notes) counts[n.category || "other"] = (counts[n.category || "other"] || 0) + 1;
+  const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
 
   page.append(h("div", { class: "card" },
     h("h2", {}, "문장 노트"),
@@ -764,20 +1418,27 @@ function renderNotes() {
       learned ? h("button", { class: "btn", onclick: () => { showLearned = !showLearned; render(); } },
         showLearned ? "외운 문장 숨기기" : "외운 문장도 보기") : null,
     ),
+    h("div", { class: "board-h", style: "margin-top:14px" }, "자주 틀리는 것"),
+    h("div", { class: "chips" },
+      h("button", { class: "chip" + (!noteFilter ? " on" : ""), onclick: () => { noteFilter = ""; render(); } }, `전체 ${state.notes.length}`),
+      sorted.map(([k, n]) => h("button", {
+        class: "chip" + (noteFilter === k ? " on" : ""),
+        onclick: () => { noteFilter = noteFilter === k ? "" : k; render(); },
+      }, `${CATEGORIES[k] || k} ${n}`))),
   ));
 
   for (const n of state.notes) {
     if (n.learned && !showLearned) continue;
+    if (noteFilter && (n.category || "other") !== noteFilter) continue;
     const key = "note-" + n.id;
     page.append(h("div", { class: "note" + (n.learned ? " learned" : "") },
       h("div", { class: "now" }, n.corrected),
       h("div", { class: "was" }, n.original),
-      h("div", { class: "why" }, n.explanation),
+      h("div", { class: "why" }, n.explanation, n.category ? h("span", { class: "cat" }, CATEGORIES[n.category] || "") : null),
       translations[key] ? h("div", { class: "ko", style: "max-width:none" }, translations[key]) : null,
       h("div", { class: "tools" },
         h("button", { class: "tool", onclick: () => speak(n.corrected) }, "🔊 듣기"),
-        h("button", { class: "tool", onclick: () => toggleTranslate(key, `${n.corrected}\n(${n.explanation})`) },
-          translating.has(key) ? "번역 중…" : translations[key] ? "번역 닫기" : "🇰🇷 무슨 뜻?"),
+        translateBtn(key, `${n.corrected}\n(${n.explanation})`),
         h("button", { class: "tool", onclick: () => { n.learned = !n.learned; save(); render(); } },
           n.learned ? "↩︎ 다시 외우기" : "✓ 외웠어요"),
         h("button", { class: "tool", onclick: () => {
@@ -792,7 +1453,7 @@ function renderNotes() {
 }
 
 function startPractice() {
-  const ids = state.notes.filter((n) => !n.learned).map((n) => n.id);
+  const ids = state.notes.filter((n) => !n.learned && (!noteFilter || (n.category || "other") === noteFilter)).map((n) => n.id);
   for (let i = ids.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [ids[i], ids[j]] = [ids[j], ids[i]];
@@ -844,11 +1505,21 @@ function renderPractice() {
   return page;
 }
 
-/* ---------- 설정 ---------- */
+/* ================================================================
+   설정
+   ================================================================ */
 function renderSettings() {
   const s = state.settings;
   const set = (k, v) => { s[k] = v; save(); };
   const page = h("div", { class: "page" });
+
+  page.append(h("div", { class: "card" },
+    h("h2", {}, "수업"),
+    h("label", { class: "field" },
+      h("span", {}, "수업 길이"),
+      h("select", { onchange: (e) => set("lessonMinutes", parseInt(e.target.value, 10)) },
+        [15, 20, 25, 30, 40].map((m) => h("option", { value: m, selected: s.lessonMinutes === m }, `${m}분`)))),
+  ));
 
   page.append(h("div", { class: "card" },
     h("h2", {}, "말하기 · 듣기"),
@@ -869,7 +1540,7 @@ function renderSettings() {
       "선생님 말을 자동으로 읽어주기"),
     h("label", { class: "check" },
       h("input", { type: "checkbox", checked: s.autoSend, onchange: (e) => set("autoSend", e.target.checked) }),
-      "🎤 버튼으로 말을 끝내면 확인 없이 바로 보내기"),
+      "🎤로 말을 끝내면 확인 없이 바로 보내기"),
   ));
 
   page.append(h("div", { class: "card" },
@@ -886,7 +1557,6 @@ function renderSettings() {
           state.level = { cefr: e.target.value, summary: state.level?.summary || "", date: Date.now() };
           delete state.pendingLevel;
           save();
-          if (!state.chat.length) { startChat(); tab = "settings"; }
           render();
         },
       },
@@ -894,9 +1564,24 @@ function renderSettings() {
         Object.keys(LEVEL_KO).map((lv) => h("option", { value: lv, selected: state.level?.cefr === lv }, `${lv} — ${LEVEL_KO[lv].split(" — ")[0]}`))),
     ),
     h("button", { class: "btn", onclick: () => {
-      if (!confirm("레벨 테스트를 다시 할까요? 지금 대화는 지워지고 문장 노트는 남아요.")) return;
-      state.level = null; state.chat = []; save(); startTest();
+      if (!confirm("레벨 테스트를 다시 할까요? 수업 기록과 문장 노트는 남아요.")) return;
+      state.level = null; state.chat = []; state.lesson = null; save(); startTest();
     } }, "레벨 테스트 다시 하기"),
+  ));
+
+  let newFact = "";
+  page.append(h("div", { class: "card" },
+    h("h2", {}, "선생님이 기억하는 나"),
+    h("p", { class: "muted" }, "대화에서 알게 된 내 이야기예요. 근황 대화와 예문에 써요. 이 기기의 브라우저에만 저장되고, 수업할 때 Claude에게 함께 보내집니다."),
+    state.profile.length
+      ? state.profile.map((f, i) => h("div", { class: "fact" },
+          h("span", {}, f),
+          h("button", { class: "tool", onclick: () => { state.profile.splice(i, 1); save(); render(); } }, "🗑")))
+      : h("p", { class: "muted" }, "아직 없어요."),
+    h("div", { class: "compose-row", style: "margin-top:8px" },
+      h("input", { type: "text", placeholder: "예: I play the bassoon in an orchestra.", style: "flex:1; padding:10px; border:1px solid var(--line); border-radius:10px",
+        oninput: (e) => (newFact = e.target.value) }),
+      h("button", { class: "btn", onclick: () => { addFact(newFact); save(); render(); } }, "추가")),
   ));
 
   let key = state.apiKey;
@@ -915,8 +1600,8 @@ function renderSettings() {
     h("div", { class: "row" },
       h("button", { class: "btn", onclick: exportNotes, disabled: !state.notes.length }, "문장 노트 내보내기 (txt)"),
       h("button", { class: "btn danger", onclick: () => {
-        if (!confirm("모든 기록(레벨, 대화, 문장 노트, API 키)을 지울까요?")) return;
-        localStorage.removeItem(STORE_KEY); state = defaults(); tab = "chat"; render();
+        if (!confirm("모든 기록(레벨, 수업, 대화, 문장 노트, 기억, API 키)을 지울까요?")) return;
+        localStorage.removeItem(STORE_KEY); state = defaults(); tab = "lesson"; render();
       } }, "모두 지우기"),
     ),
   ));
@@ -925,7 +1610,7 @@ function renderSettings() {
 
 function exportNotes() {
   const lines = state.notes.map((n) =>
-    `✓ ${n.corrected}\n✗ ${n.original}\n  ${n.explanation}\n  (${new Date(n.created).toLocaleDateString("ko-KR")}${n.learned ? ", 외움" : ""})`);
+    `✓ ${n.corrected}\n✗ ${n.original}\n  ${n.explanation}${n.category ? ` [${CATEGORIES[n.category] || n.category}]` : ""}\n  (${new Date(n.created).toLocaleDateString("ko-KR")}${n.learned ? ", 외움" : ""})`);
   const blob = new Blob([lines.join("\n\n") + "\n"], { type: "text/plain;charset=utf-8" });
   const a = h("a", { href: URL.createObjectURL(blob), download: "english-notes.txt" });
   document.body.append(a);
@@ -937,6 +1622,4 @@ function exportNotes() {
    시작
    ================================================================ */
 render();
-// 키는 있는데 아직 아무 대화가 없으면 바로 시작
 if (state.apiKey && !state.level && !state.test.length) startTest();
-else if (state.apiKey && state.level && !state.chat.length) startChat();
