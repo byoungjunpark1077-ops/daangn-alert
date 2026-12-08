@@ -362,21 +362,15 @@
     const amt = x => x.e.direction === 'OUT' ? x.e.amount : -x.e.amount;
     const total = list.reduce((s, x) => s + amt(x), 0);
     const cards = new Map();
-    for (const x of list) {
-      const k = x.c.institution;
-      if (!cards.has(k)) cards.set(k, { sum: 0, n: 0, last: null });
-      const g = cards.get(k); g.sum += amt(x); g.n++;
-      if (x.c.balance != null && (!g.last || x.c.time > g.last.time)) g.last = x.c;
-    }
+    for (const x of list) cards.set(x.c.institution, (cards.get(x.c.institution) || 0) + amt(x));
     const now = Date.now();
     const daysLeft = now >= start && now < end ? Math.ceil((end - now) / 86400000) : null;
     let h = connectWarn();
     h += `<div class="card"><div class="sub">이번 결제기간 카드 사용</div>
       <div class="big xl">${won(total)}</div>
       <div class="sub">${cycleTitle()}${daysLeft != null ? ` · ${daysLeft}일 남음` : ''} · ${list.length}건</div>
-      ${cards.size > 1 || [...cards.values()].some(g => g.last) ? '<hr>' + [...cards].map(([k, g]) =>
-        `<div class="row2"><span>💳 ${esc(k)}</span><b>${won(g.sum)}</b></div>` +
-        (g.last ? `<div class="sub" style="text-align:right">카드사 문자의 누적 ${won(g.last.balance)}</div>` : '')).join('') : ''}
+      ${cards.size > 1 ? '<hr>' + [...cards].map(([k, v]) =>
+        `<div class="row2"><span>💳 ${esc(k)}</span><b>${won(v)}</b></div>`).join('') : ''}
     </div>`;
     if (!list.length) h += `<div class="empty">이 기간 카드 사용 내역이 없어요.<br>결제기간 시작일은 설정에서 바꿀 수 있어요 (지금: 매달 ${cycleDay()}일).</div>`;
     h += byDay(list.map(x => {
