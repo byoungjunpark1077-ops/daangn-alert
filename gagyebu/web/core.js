@@ -165,7 +165,9 @@
     }
     if (!amount || amount <= 0) return null;
 
-    const i = findInstitution(sender) || findInstitution(text);
+    // 보낸 곳이 '신한 슈퍼SOL'(은행)이어도 내용에 '신한카드'가 있으면 카드로
+    const iS = findInstitution(sender), iT = findInstitution(text);
+    const i = (iS && iT && CARD_OF[iS.name] === iT.name) ? iT : (iS || iT);
     const d = direction(full, i);
     if (!d) return null;
 

@@ -135,3 +135,8 @@ test('슈퍼SOL 앱 알림의 카드 결제는 신한카드', () => {
   const b = p('입금 30,000원 홍길동 잔액 100,000원', '신한 슈퍼SOL');
   assert.equal(b.institution, '신한은행'); assert.equal(b.direction, 'IN');
 });
+
+test('슈퍼SOL 이름으로 와도 내용이 신한카드 결제면 카드', () => {
+  const r = p('신한카드 4,500원 결제 메가커피', '신한 슈퍼SOL');
+  assert.equal(r.institution, '신한카드'); assert.equal(r.instType, 'CARD'); assert.equal(r.direction, 'OUT');
+});
