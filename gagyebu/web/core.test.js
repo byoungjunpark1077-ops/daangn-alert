@@ -168,3 +168,15 @@ test('슈퍼SOL 입출금 알림 (제목 있을 때/없을 때)', () => {
   const n = p('60,860원 카카오페이 입출금(6373)\n12.08 09:14 잔액  1,015,205원', '신한 슈퍼SOL');
   assert.equal(n.direction, null); assert.equal(n.balance, 1015205);
 });
+
+test('신한카드 앱 알림 전체 (누적금액·고객센터 번호 포함)', () => {
+  const r = p('[신한카드(0099)승인] 박*준\n- 승인금액: 7,400원(일시불)\n- 승인일시: 12/07 11:28\n- 가맹점명: 한국맥도날드유한회사\n- 누적금액: 4,444,752원\n\n[신한카드 1544-7000]', '신한카드');
+  assert.equal(r.amount, 7400); assert.equal(r.balance, 4444752); assert.equal(r.counterparty, '한국맥도날드유한회사');
+  assert.equal(r.institution, '신한카드'); assert.equal(r.accountHint, '0099');
+});
+
+test('디지털온누리 앱 알림', () => {
+  const r = p('박병준님, 땡겨요에서 24,000원이 결제되었어요.', '온누리상품권');
+  assert.equal(r.amount, 24000); assert.equal(r.direction, 'OUT'); assert.equal(r.counterparty, '땡겨요');
+  assert.equal(C.guessCategory(r.counterparty, 'EXPENSE', r.institution), '식비');
+});

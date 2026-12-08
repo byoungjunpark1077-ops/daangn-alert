@@ -46,6 +46,7 @@ object Institutions {
         i("토스", InstType.PAY, "toss"),
         i("네이버페이", InstType.PAY, "N페이", "Npay"),
         i("페이코", InstType.PAY, "PAYCO"),
+        i("온누리상품권", InstType.PAY, "온누리", "디지털온누리"),
         i("삼성페이", InstType.WALLET, "Samsung Pay", "삼성월렛", "삼성 월렛"),
     )
 
