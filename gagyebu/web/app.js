@@ -10,7 +10,7 @@
 
   // ---------- 저장 ----------
   function blank() {
-    return { entries: [], nextId: 1, lastRow: 0, seen: {}, logs: [], settings: { myName: '', url: '', token: '' } };
+    return { entries: [], nextId: 1, lastRow: 0, seen: {}, logs: [], catMemo: {}, settings: { myName: '', url: '', token: '' } };
   }
   let S;
   try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = blank(); }
@@ -19,6 +19,39 @@
     const a = new Uint8Array(12); crypto.getRandomValues(a);
     S.settings.token = Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
   }
+  S.catMemo = S.catMemo || {};
+
+  // 내가 고친 카테고리를 기억해서, 같은 가게가 다시 나오면 그대로 쓴다.
+  const norm = s => String(s || '').replace(/\s+/g, '').toUpperCase();
+  const firstWord = s => norm(String(s || '').trim().split(/\s+/)[0]);
+  function memoKeys(cp, kind) {
+    const keys = [kind + ':' + norm(cp)];
+    const f = firstWord(cp);
+    if (f.length >= 2 && f !== norm(cp)) keys.push(kind + ':' + f);
+    return keys;
+  }
+  function guess(cp, kind, inst) {
+    if (kind !== 'TRANSFER' && cp) {
+      for (const k of memoKeys(cp, kind)) if (S.catMemo[k]) return S.catMemo[k];
+    }
+    return C.guessCategory(cp, kind, inst);
+  }
+  function learn(e) {
+    if (!e.counterparty || e.kind === 'TRANSFER') return 0;
+    for (const k of memoKeys(e.counterparty, e.kind)) S.catMemo[k] = e.category;
+    let n = 0;
+    for (const x of S.entries) {
+      if (x === e || x.catSet || x.kind !== e.kind || !x.counterparty) continue;
+      const c = guess(x.counterparty, x.kind, x.institution);
+      if (c !== x.category) { x.category = c; n++; }
+    }
+    return n;
+  }
+  // 규칙이 늘어났을 수 있으니, 직접 고치지 않은 '기타' 내역은 다시 분류한다.
+  for (const x of S.entries) {
+    if (x.category === '기타' && !x.catSet && x.kind !== 'TRANSFER') x.category = guess(x.counterparty, x.kind, x.institution);
+  }
+
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(S)); }
     catch (e) { toast('저장 공간이 부족해요. 설정에서 백업 후 오래된 기록을 정리해 주세요.'); }
@@ -51,7 +84,7 @@
       S.entries.push(e);
       if (!dup.manual && (!dup.counterparty || (dup.instType === C.BANK && p.instType !== C.BANK && p.counterparty))) {
         dup.counterparty = p.counterparty || dup.counterparty;
-        dup.category = C.guessCategory(dup.counterparty, dup.kind, dup.institution);
+        dup.category = guess(dup.counterparty, dup.kind, dup.institution);
       }
       return '중복 → 합침';
     }
@@ -70,7 +103,7 @@
     return {
       id: S.nextId++, time, amount: p.amount, direction: p.direction, institution: p.institution,
       instType: p.instType, accountHint: p.accountHint, counterparty: p.counterparty, balance: p.balance,
-      isCancel: p.isCancel, category: C.guessCategory(p.counterparty, kind, p.institution), memo: '',
+      isCancel: p.isCancel, category: guess(p.counterparty, kind, p.institution), memo: '',
       kind, dupOf: null, pairId: null, manual: false, raw,
     };
   }
@@ -91,7 +124,7 @@
     for (const x of [e, get(e.pairId)].filter(Boolean)) {
       x.pairId = null;
       x.kind = C.defaultKind(x.direction, x.isCancel);
-      x.category = C.guessCategory(x.counterparty, x.kind, x.institution);
+      x.category = guess(x.counterparty, x.kind, x.institution);
     }
   }
 
@@ -336,7 +369,7 @@
           const cat = form.querySelector('[data-cat]');
           const k = chip.dataset.value;
           cat.innerHTML = k === 'TRANSFER' ? '<div class="sub">이체는 수입·지출 합계에 넣지 않아요 (내 계좌끼리 옮긴 돈, 적금 등).</div>'
-            : `<label>카테고리</label>${chips('category', catOptions(k), C.guessCategory(form.querySelector('[name=cp]').value, k))}`;
+            : `<label>카테고리</label>${chips('category', catOptions(k), guess(form.querySelector('[name=cp]').value, k))}`;
         }
         return;
       }
@@ -376,8 +409,14 @@
       if (!amount) { toast('금액을 확인하세요'); return false; }
       const kind = val('kind') || e.kind;
       if (e.kind === 'TRANSFER' && kind !== 'TRANSFER' && e.pairId != null) unpair(e.id);
+      const before = e.category, beforeCp = e.counterparty;
       Object.assign(e, { amount, counterparty: form.cp.value.trim(), memo: form.memo.value.trim(), kind,
         category: kind === 'TRANSFER' ? '이체' : (val('category') || e.category) });
+      if (kind !== 'TRANSFER' && e.counterparty && (e.category !== before || e.counterparty !== beforeCp)) {
+        e.catSet = true;
+        const n = learn(e);
+        toast(`앞으로 '${e.counterparty}'은(는) ${e.category}(으)로 넣을게요` + (n ? ` · ${n}건 같이 바꿈` : ''));
+      }
       save(); render();
     }, (act, data) => {
       if (act === 'unpair') unpair(e.id);
@@ -409,7 +448,7 @@
       S.entries.push({
         id: S.nextId++, time: t, amount, direction: kind === 'INCOME' ? 'IN' : 'OUT',
         institution: form.inst.value.trim() || '현금', instType: 'UNKNOWN', accountHint: null, counterparty: cp,
-        balance: null, isCancel: false, category: val('category') || C.guessCategory(cp, kind), memo: form.memo.value.trim(),
+        balance: null, isCancel: false, category: val('category') || guess(cp, kind), memo: form.memo.value.trim(),
         kind, dupOf: null, pairId: null, manual: true, raw: null,
       });
       save(); render();

@@ -155,4 +155,11 @@ class ParserTest {
         assertEquals("신한카드", p.institution)
         assertEquals(InstType.CARD, p.instType)
     }
+
+    @Test fun gsCategories() {
+        for (cp in listOf("GS25 역삼점", "지에스25역삼", "지에스(GS25)강남", "GS 25 선릉"))
+            assertEquals("편의점", Categories.guess(cp, Kind.EXPENSE), cp)
+        assertEquals("교통", Categories.guess("GS칼텍스 역삼주유소", Kind.EXPENSE))
+        assertEquals("마트·쇼핑", Categories.guess("GS더프레시 역삼", Kind.EXPENSE))
+    }
 }

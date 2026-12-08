@@ -103,3 +103,10 @@ test('신한체크 승인 + 신한은행 출금 문자는 한 건', () => {
   const bank = { id: 2, time: 30000, ...C.parse('[Web발신]\n신한12/08 13:24\n110-***-123456\n출금 4,500\n잔액 95,500\n 신한체크') };
   assert.equal(C.findDuplicate(bank, [card]), card);
 });
+
+test('GS 계열 카테고리', () => {
+  for (const cp of ['GS25 역삼점', '지에스25역삼', '지에스(GS25)강남', 'GS 25 선릉']) assert.equal(C.guessCategory(cp, 'EXPENSE'), '편의점', cp);
+  assert.equal(C.guessCategory('GS칼텍스 역삼주유소', 'EXPENSE'), '교통');
+  assert.equal(C.guessCategory('지에스칼텍스', 'EXPENSE'), '교통');
+  assert.equal(C.guessCategory('GS더프레시 역삼', 'EXPENSE'), '마트·쇼핑');
+});
