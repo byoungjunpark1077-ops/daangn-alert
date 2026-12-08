@@ -7,8 +7,21 @@
  */
 const TOKEN = '__TOKEN__';
 
+// 시트에서 '확장 프로그램 → Apps Script'로 만들었으면 그 시트를 쓰고,
+// script.google.com 에서 새 프로젝트로 만들었으면 '알림가계부 문자함' 시트를 처음 한 번 자동으로 만든다.
+function book_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('SHEET_ID');
+  if (id) {
+    try { return SpreadsheetApp.openById(id); } catch (err) { /* 지워졌으면 새로 만든다 */ }
+  }
+  const ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.create('알림가계부 문자함');
+  props.setProperty('SHEET_ID', ss.getId());
+  return ss;
+}
+
 function sheet_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = book_();
   return ss.getSheetByName('문자') || ss.insertSheet('문자');
 }
 

@@ -261,13 +261,15 @@
 
       <div class="card"><h3>1. 구글 시트 만들기 ${st.url ? '<span class="ok">✓ 연결됨</span>' : ''}</h3>
         <ol class="steps">
-          <li>컴퓨터나 휴대폰 브라우저에서 <b>sheets.new</b> 를 열어 새 시트를 만듭니다. (이름은 아무거나)</li>
-          <li>메뉴 <b>확장 프로그램 → Apps Script</b> 를 엽니다.</li>
-          <li>원래 있던 코드를 지우고, 아래 <b>코드 복사</b> 버튼으로 복사한 내용을 붙여넣고 저장(💾)합니다.</li>
+          <li>아래 <b>코드 복사</b>를 누릅니다.</li>
+          <li>크롬이나 사파리에서 <b>script.google.com</b> 을 열고 구글 로그인 →
+              (휴대폰이면 크롬 ⋯ 또는 사파리 가가 → <b>데스크톱 사이트 요청</b>) → <b>새 프로젝트</b>.</li>
+          <li>원래 있던 코드를 지우고 붙여넣은 뒤 저장(💾)합니다.</li>
           <li>오른쪽 위 <b>배포 → 새 배포</b> → 톱니바퀴에서 <b>웹 앱</b> 선택 →
               실행 계정 <b>나</b>, 액세스 권한 <b>모든 사용자</b> → 배포.
               (권한 확인 창이 뜨면 내 계정 선택 → 고급 → 이동 → 허용)</li>
-          <li>나온 <b>웹 앱 URL</b>(https://script.google.com/macros/s/…/exec)을 복사해 아래에 붙여넣고 <b>연결 확인</b>.</li>
+          <li>나온 <b>웹 앱 URL</b>(https://script.google.com/macros/s/…/exec)을 복사해 아래에 붙여넣고 <b>연결 확인</b>.
+              문자를 모아 둘 시트 '알림가계부 문자함'은 구글 드라이브에 자동으로 생깁니다.</li>
         </ol>
         <button class="btn line" id="copyScript">코드 복사</button>
         <div class="sub" style="margin-top:6px">코드 안에 이 기기만 아는 비밀 토큰이 들어 있어서, 주소를 알아도 남이 읽거나 쓸 수 없어요.</div>
