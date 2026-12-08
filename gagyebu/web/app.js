@@ -10,7 +10,7 @@
 
   // ---------- 저장 ----------
   function blank() {
-    return { entries: [], nextId: 1, lastRow: 0, seen: {}, logs: [], catMemo: {}, settings: { myName: '', url: '', token: '' } };
+    return { entries: [], nextId: 1, lastRow: 0, seen: {}, logs: [], catMemo: {}, settings: { myName: '', url: '', token: '', cycleDay: 8 } };
   }
   let S;
   try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = blank(); }
@@ -191,8 +191,27 @@
   }
 
   // ---------- 화면 ----------
-  let tab = 'list';
+  const TAB_KEY = 'gagyebu.tab';
+  let tab = localStorage.getItem(TAB_KEY) || 'card';
+  if (!['card', 'bank', 'list', 'stats', 'settings'].includes(tab)) tab = 'card';
   let month = (() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; })();
+  const cycleDay = () => Math.min(28, Math.max(1, Number(S.settings.cycleDay) || 1));
+  // 카드 결제 기간: 매달 cycleDay일 ~ 다음 달 (cycleDay-1)일. 오늘이 들어 있는 기간에서 시작
+  let cycle = (() => {
+    const d = new Date(); let y = d.getFullYear(), m = d.getMonth();
+    if (d.getDate() < cycleDay()) { m--; if (m < 0) { m = 11; y--; } }
+    return { y, m };
+  })();
+  const shift = (o, n) => { const d = new Date(o.y, o.m + n, 1); return { y: d.getFullYear(), m: d.getMonth() }; };
+  function cycleRange() {
+    const D = cycleDay();
+    return { start: new Date(cycle.y, cycle.m, D).getTime(), end: new Date(cycle.y, cycle.m + 1, D).getTime() };
+  }
+  function cycleTitle() {
+    const { start, end } = cycleRange();
+    const a = new Date(start), b = new Date(end - 1);
+    return `${a.getMonth() + 1}월 ${a.getDate()}일 ~ ${b.getMonth() + 1}월 ${b.getDate()}일`;
+  }
 
   function monthEntries() {
     const start = new Date(month.y, month.m, 1).getTime();
@@ -208,11 +227,14 @@
   }
 
   function render() {
-    document.body.className = tab;
-    $('#monthTitle').textContent = `${month.y}년 ${month.m + 1}월`;
+    document.body.className = 'v-' + tab;
+    localStorage.setItem(TAB_KEY, tab);
+    $('#monthTitle').textContent = tab === 'card' ? cycleTitle() : `${month.y}년 ${month.m + 1}월`;
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     document.querySelectorAll('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + tab));
-    if (tab === 'list') renderList();
+    if (tab === 'card') renderCard();
+    else if (tab === 'bank') renderBank();
+    else if (tab === 'list') renderList();
     else if (tab === 'stats') renderStats();
     else renderSettings();
   }
@@ -279,6 +301,118 @@
     $('#tab-list').innerHTML = h;
   }
 
+  const hhmm = t => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const dayLabel = t => { const d = new Date(t); return `${d.getMonth() + 1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})`; };
+  const dayKey = t => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+  function itemHtml(id, emo, title, sub, amt, cls) {
+    return `<button class="item" data-id="${id}"><span class="emo">${emo}</span>
+      <span class="mid"><div class="t">${esc(title)}</div><div class="s">${esc(sub)}</div></span>
+      <span class="amt ${cls}">${amt}</span></button>`;
+  }
+  // 하루씩 묶어서 그린다. rows: [{time, html, sum}]
+  function byDay(rows, sumLabel) {
+    const days = new Map();
+    for (const r of rows) { const k = dayKey(r.time); if (!days.has(k)) days.set(k, []); days.get(k).push(r); }
+    let h = '';
+    for (const list of days.values()) {
+      const sum = list.reduce((s, r) => s + (r.sum || 0), 0);
+      h += `<div class="day">${dayLabel(list[0].time)}${sum ? `<span>${sumLabel(sum)}</span>` : ''}</div>` + list.map(r => r.html).join('');
+    }
+    return h;
+  }
+  function connectWarn() {
+    return S.settings.url ? '' : `<div class="card warn"><h3>구글 시트 연결이 아직 안 됐어요</h3>
+      <div class="sub">연결하면 은행·카드 문자가 자동으로 들어옵니다.</div>
+      <button class="btn" data-go="settings">설정하러 가기</button></div>`;
+  }
+
+  // ---------- 카드 ----------
+  // 카드 결제 = 카드 문자로 들어온 내역 (체크카드 승인과 통장 출금이 합쳐진 경우도 카드로 셈)
+  function cardTx(e) {
+    if (e.dupOf != null) return null;
+    if (e.instType === 'CARD') return e;
+    return S.entries.find(x => x.dupOf === e.id && x.instType === 'CARD') || null;
+  }
+  function renderCard() {
+    const { start, end } = cycleRange();
+    const list = S.entries.filter(e => e.time >= start && e.time < end)
+      .map(e => ({ e, c: cardTx(e) })).filter(x => x.c).sort((a, b) => b.e.time - a.e.time || b.e.id - a.e.id);
+    const amt = x => x.e.direction === 'OUT' ? x.e.amount : -x.e.amount;
+    const total = list.reduce((s, x) => s + amt(x), 0);
+    const cards = new Map();
+    for (const x of list) {
+      const k = x.c.institution;
+      if (!cards.has(k)) cards.set(k, { sum: 0, n: 0, last: null });
+      const g = cards.get(k); g.sum += amt(x); g.n++;
+      if (x.c.balance != null && (!g.last || x.c.time > g.last.time)) g.last = x.c;
+    }
+    const now = Date.now();
+    const daysLeft = now >= start && now < end ? Math.ceil((end - now) / 86400000) : null;
+    let h = connectWarn();
+    h += `<div class="card"><div class="sub">이번 결제기간 카드 사용</div>
+      <div class="big xl">${won(total)}</div>
+      <div class="sub">${cycleTitle()}${daysLeft != null ? ` · ${daysLeft}일 남음` : ''} · ${list.length}건</div>
+      ${cards.size > 1 || [...cards.values()].some(g => g.last) ? '<hr>' + [...cards].map(([k, g]) =>
+        `<div class="row2"><span>💳 ${esc(k)}</span><b>${won(g.sum)}</b></div>` +
+        (g.last ? `<div class="sub" style="text-align:right">카드사 문자의 누적 ${won(g.last.balance)}</div>` : '')).join('') : ''}
+    </div>`;
+    if (!list.length) h += `<div class="empty">이 기간 카드 사용 내역이 없어요.<br>결제기간 시작일은 설정에서 바꿀 수 있어요 (지금: 매달 ${cycleDay()}일).</div>`;
+    h += byDay(list.map(x => {
+      const e = x.e, c = x.c;
+      const refund = e.direction === 'IN';
+      const sub = [c.institution, hhmm(e.time), e.category, e.memo || null].filter(Boolean).join(' · ');
+      return { time: e.time, sum: amt(x), html: itemHtml(e.id, refund ? '↩️' : emoji(e), c.counterparty || e.counterparty || c.institution, sub,
+        refund ? '+' + won(e.amount) + ' 취소' : '-' + won(e.amount), refund ? 'income' : 'expense') };
+    }), s => (s > 0 ? '-' : '+') + won(Math.abs(s)));
+    $('#tab-card').innerHTML = h;
+  }
+
+  // ---------- 통장 ----------
+  // 은행 입출금 문자. 카드 승인과 합쳐진 통장 출금 문자도 통장 쪽에서는 따로 보여 준다.
+  function bankEvents() {
+    return S.entries.filter(e => e.instType === 'BANK' &&
+      (e.dupOf == null || ((p => !p || p.instType !== 'BANK')(get(e.dupOf)))));
+  }
+  function renderBank() {
+    const evs = bankEvents();
+    // 계좌별 지금 잔액: 잔액이 찍힌 마지막 문자 + 그 뒤 들어오고 나간 돈
+    const accts = new Map();
+    for (const e of evs.slice().sort((a, b) => a.time - b.time || a.id - b.id)) {
+      if (!accts.has(e.institution)) accts.set(e.institution, { bal: null, at: null, unsure: false });
+      const a = accts.get(e.institution);
+      if (e.balance != null) { a.bal = e.balance; a.at = e.time; a.unsure = false; }
+      else if (a.bal != null) { a.bal += e.direction === 'IN' ? e.amount : -e.amount; a.at = e.time; a.unsure = true; }
+    }
+    const known = [...accts].filter(([, a]) => a.bal != null);
+    const sumBal = known.reduce((s, [, a]) => s + a.bal, 0);
+
+    const start = new Date(month.y, month.m, 1).getTime(), end = new Date(month.y, month.m + 1, 1).getTime();
+    const mon = evs.filter(e => e.time >= start && e.time < end).sort((a, b) => b.time - a.time || b.id - a.id);
+    const inSum = mon.filter(e => e.direction === 'IN').reduce((s, e) => s + e.amount, 0);
+    const outSum = mon.filter(e => e.direction === 'OUT').reduce((s, e) => s + e.amount, 0);
+
+    let h = connectWarn();
+    h += `<div class="card"><div class="sub">지금 통장에 있는 돈</div>
+      <div class="big xl">${known.length ? won(sumBal) : '—'}</div>
+      ${known.length > 1 ? known.map(([k, a]) => `<div class="row2"><span>🏦 ${esc(k)}</span><b>${won(a.bal)}</b></div>`).join('') : ''}
+      <div class="sub">${known.length ? `마지막 입출금 문자 기준 (${known.map(([, a]) => `${new Date(a.at).getMonth() + 1}/${new Date(a.at).getDate()} ${hhmm(a.at)}`).join(', ')})`
+        : '잔액이 찍힌 은행 문자가 오면 여기에 나와요.'}${known.some(([, a]) => a.unsure) ? ' · 잔액 없는 문자는 더하고 빼서 계산' : ''}</div>
+      <hr><div class="row2"><span>${month.m + 1}월 들어온 돈</span><b class="income">+${won(inSum)}</b></div>
+      <div class="row2"><span>${month.m + 1}월 나간 돈</span><b>-${won(outSum)}</b></div>
+    </div>`;
+    if (!mon.length) h += `<div class="empty">이 달 통장 입출금 내역이 없어요.</div>`;
+    h += byDay(mon.map(e => {
+      const inn = e.direction === 'IN';
+      const prim = e.dupOf != null ? get(e.dupOf) || e : e;
+      const sub = [hhmm(e.time), e.balance != null ? `잔액 ${won(e.balance)}` : null,
+        accts.size > 1 ? e.institution : null, e.kind === 'TRANSFER' ? '이체' : prim.category].filter(Boolean).join(' · ');
+      const title = e.counterparty || prim.counterparty || (inn ? '입금' : '출금');
+      return { time: e.time, sum: inn ? e.amount : -e.amount, html: itemHtml(prim.id, inn ? '➕' : '➖', title, sub,
+        (inn ? '+' : '-') + won(e.amount), inn ? 'income' : 'expense') };
+    }), s => (s > 0 ? '+' : '-') + won(Math.abs(s)));
+    $('#tab-bank').innerHTML = h;
+  }
+
   function bars(pairs, total) {
     return pairs.map(([k, v]) => {
       const f = v / total;
@@ -313,6 +447,10 @@
         은행 입금 문자에 보낸 사람이 내 이름이면 수입이 아니라 이체로 넣습니다.</div>
         <input id="myName" placeholder="예: 홍길동" value="${esc(st.myName)}" style="margin-top:8px"></div>
 
+      <div class="card"><h3>카드 결제기간 시작일</h3>
+        <div class="sub">카드 탭은 매달 이 날부터 다음 달 전날까지 쓴 돈을 보여 줘요. (예: 8 → 8일 ~ 다음 달 7일)</div>
+        <input id="cycleDay" type="number" inputmode="numeric" min="1" max="28" value="${cycleDay()}" style="margin-top:8px"></div>
+
       <div class="card"><h3>1. 구글 시트 만들기 ${st.url ? '<span class="ok">✓ 연결됨</span>' : ''}</h3>
         <ol class="steps">
           <li>아래 <b>코드 복사</b>를 누릅니다.</li>
@@ -334,7 +472,7 @@
         <div class="sub">문자가 오는 순간 조용히 시트로 보내는 자동화입니다. 한 번만 만들면 됩니다.</div>
         <ol class="steps">
           <li><b>단축어</b> 앱 → 아래 <b>자동화</b> → <b>+</b> (새로운 자동화)</li>
-          <li><b>메시지</b> 선택 → <b>메시지 내용 포함</b>에 <code>Web발신</code> 입력 → <b>즉시 실행</b> 선택 → 다음</li>
+          <li><b>메시지</b> 선택 → <b>메시지 내용 포함</b>에 <code>신한</code>처럼 은행·카드 이름 입력 → <b>즉시 실행</b> 선택 → 다음</li>
           <li><b>새로운 빈 자동화</b> → 동작 검색에서 <b>URL의 콘텐츠 가져오기</b> 추가</li>
           <li>URL 자리에 아래 <b>시트 주소</b>를 붙여넣기</li>
           <li>동작의 <b>›</b> 를 눌러 펼치고 → 방법 <b>POST</b>, 요청 본문 <b>JSON</b></li>
@@ -344,8 +482,9 @@
         </ol>
         <div class="sub">시트 주소</div>${copyBox('cUrl', st.url || '(1번을 먼저 하세요)')}
         <div class="sub">토큰</div>${copyBox('cTok', st.token)}
-        <div class="sub" style="margin-top:6px">은행·카드 알림이 앱 푸시로만 오고 있다면, 각 은행/카드 앱에서 <b>문자(SMS) 알림</b>으로 바꿔 주세요.
-          아이폰은 앱 푸시 알림을 다른 앱이 읽을 수 없어요.</div></div>
+        <div class="sub" style="margin-top:6px">은행·카드 <b>앱 알림</b>도 쓸 수 있어요: 자동화 → <b>앱</b>의 알림 수신(<b>앱에서 알림을 수신할 때</b>) → 은행·카드 앱 고르기 →
+          위와 같은 동작에 필드 <code>sender</code>(값: 앱 이름, 예 <code>신한 슈퍼SOL</code>)를 하나 더 넣으면 됩니다.
+          문자와 앱 알림이 둘 다 와도 한 건으로 합쳐져요.</div></div>
 
       <div class="card"><h3>3. 홈 화면에 추가</h3>
         <div class="sub">사파리 아래 <b>공유(□↑) → 홈 화면에 추가</b>. 홈 화면에서 열어야 데이터가 지워지지 않고 앱처럼 열립니다.</div></div>
@@ -523,8 +662,8 @@
     if (cp) { copyText($('#' + cp.dataset.copy).value); return; }
 
     switch (t.id) {
-      case 'prevMonth': month = month.m === 0 ? { y: month.y - 1, m: 11 } : { y: month.y, m: month.m - 1 }; render(); break;
-      case 'nextMonth': month = month.m === 11 ? { y: month.y + 1, m: 0 } : { y: month.y, m: month.m + 1 }; render(); break;
+      case 'prevMonth': if (tab === 'card') cycle = shift(cycle, -1); else month = shift(month, -1); render(); break;
+      case 'nextMonth': if (tab === 'card') cycle = shift(cycle, 1); else month = shift(month, 1); render(); break;
       case 'syncBtn': sync({ loud: true }); break;
       case 'fab': addDialog(); break;
       case 'copyScript': {
@@ -557,6 +696,14 @@
   document.addEventListener('input', ev => {
     const t = ev.target;
     if (t.id === 'myName') { S.settings.myName = t.value.trim(); save(); }
+    if (t.id === 'cycleDay') {
+      const n = parseInt(t.value, 10);
+      if (n >= 1 && n <= 28) {
+        S.settings.cycleDay = n; save();
+        const d = new Date(); cycle = { y: d.getFullYear(), m: d.getMonth() };
+        if (d.getDate() < n) cycle = shift(cycle, -1);
+      }
+    }
     if (t.id === 'sample') {
       const out = $('#sampleOut');
       const text = t.value.trim();
