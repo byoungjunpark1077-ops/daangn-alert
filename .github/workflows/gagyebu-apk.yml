@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - "gagyebu/**"
+      - "!gagyebu/web/*.css"
+      - "!gagyebu/web/*.png"
       - ".github/workflows/gagyebu-apk.yml"
   workflow_dispatch:
 
@@ -61,6 +63,9 @@ jobs:
 
       - name: 테스트
         run: ./gradlew --no-daemon :core:test
+
+      - name: 웹앱(아이폰) 로직 테스트
+        run: node --test web/core.test.js
 
       - name: APK 빌드
         run: ./gradlew --no-daemon :app:assembleRelease

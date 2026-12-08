@@ -92,4 +92,11 @@ class ReconcilerTest {
         assertNull(Reconciler.findTransferPartner(paySend, paired, null))
         assertNull(Reconciler.findDuplicate(paySend, paired))
     }
+
+    @Test fun selfTransferByMyName() {
+        val bank = tx(2, "KB국민은행", InstType.BANK, Direction.IN, cp = "홍길동")
+        assertTrue(Reconciler.isSelfTransfer(bank, "홍길동"))
+        assertFalse(Reconciler.isSelfTransfer(bank.copy(counterparty = "김철수"), "홍길동"))
+        assertFalse(Reconciler.isSelfTransfer(bank, null))
+    }
 }

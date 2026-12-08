@@ -1,0 +1,315 @@
+/*
+ * 알림가계부 핵심 로직 (안드로이드 core/ 의 Kotlin 코드와 같은 규칙)
+ *  - parse(): 은행·카드 문자에서 금액/들어옴·나감/기관/가맹점 뽑기
+ *  - isDuplicate / findDuplicate: 같은 거래의 여러 알림 합치기
+ *  - isTransferPair / findTransferPartner / isSelfTransfer: 내 계좌끼리 옮긴 돈
+ *  - guessCategory
+ */
+(function (root) {
+  'use strict';
+
+  const IN = 'IN', OUT = 'OUT';
+  const BANK = 'BANK', CARD = 'CARD', PAY = 'PAY', WALLET = 'WALLET', UNKNOWN = 'UNKNOWN';
+  const KIND = { EXPENSE: '지출', INCOME: '수입', TRANSFER: '이체' };
+
+  function inst(name, type, ...aliases) { return { name, type, aliases: [name, ...aliases] }; }
+
+  const INSTITUTIONS = [
+    inst('KB국민카드', CARD, '국민카드', 'KB카드', 'KB국민체크', '국민체크'),
+    inst('신한카드', CARD, '신한체크'),
+    inst('삼성카드', CARD),
+    inst('현대카드', CARD),
+    inst('롯데카드', CARD),
+    inst('우리카드', CARD, '우리체크'),
+    inst('하나카드', CARD, '하나체크'),
+    inst('BC카드', CARD, '비씨카드', 'BC 카드'),
+    inst('NH농협카드', CARD, '농협카드', 'NH카드', 'NH체크', '농협체크'),
+    inst('IBK기업카드', CARD, '기업카드', 'IBK카드'),
+    inst('씨티카드', CARD),
+    inst('카카오뱅크', BANK, '카뱅', 'kakaobank'),
+    inst('토스뱅크', BANK),
+    inst('케이뱅크', BANK, 'K뱅크'),
+    inst('KB국민은행', BANK, '국민은행', 'KB스타뱅킹', '[KB]', 'KB국민'),
+    inst('신한은행', BANK, '신한SOL', '[신한]'),
+    inst('우리은행', BANK, '우리WON', '[우리]'),
+    inst('하나은행', BANK, '[하나]'),
+    inst('NH농협은행', BANK, '농협은행', 'NH농협', '농협', '[NH]'),
+    inst('IBK기업은행', BANK, '기업은행', 'IBK'),
+    inst('SC제일은행', BANK, 'SC제일', '제일은행'),
+    inst('새마을금고', BANK, 'MG새마을금고'),
+    inst('우체국', BANK),
+    inst('신협', BANK),
+    inst('수협', BANK),
+    inst('부산은행', BANK, 'BNK부산'),
+    inst('경남은행', BANK, 'BNK경남'),
+    inst('iM뱅크', BANK, '대구은행', 'DGB'),
+    inst('광주은행', BANK),
+    inst('전북은행', BANK),
+    inst('제주은행', BANK),
+    inst('씨티은행', BANK),
+    inst('카카오페이', PAY, '카카오페이머니', 'kakaopay'),
+    inst('토스', PAY, 'toss'),
+    inst('네이버페이', PAY, 'N페이', 'Npay'),
+    inst('페이코', PAY, 'PAYCO'),
+    inst('삼성페이', WALLET, 'Samsung Pay', '삼성월렛', '삼성 월렛'),
+  ];
+  const BY_NAME = Object.fromEntries(INSTITUTIONS.map(i => [i.name, i]));
+  const ALL_ALIASES = INSTITUTIONS.flatMap(i => i.aliases).sort((a, b) => b.length - a.length);
+
+  function findInstitution(text) {
+    const t = text.toLowerCase();
+    let best = null, bestIdx = Infinity, bestLen = 0;
+    for (const i of INSTITUTIONS) {
+      for (const a of i.aliases) {
+        const idx = t.indexOf(a.toLowerCase());
+        if (idx < 0) continue;
+        if (idx < bestIdx || (idx === bestIdx && a.length > bestLen)) { best = i; bestIdx = idx; bestLen = a.length; }
+      }
+    }
+    return best;
+  }
+
+  function isInstitutionName(text) {
+    const t = text.trim();
+    return INSTITUTIONS.some(i => i.aliases.some(a => a.toLowerCase() === t.toLowerCase())) ||
+      /(은행|카드|페이|뱅크)$/.test(t);
+  }
+
+  // ---------- 분석 ----------
+
+  const NOT_A_TRANSACTION = ['예정', '청구', '명세서', '광고', '한도', '거절', '실패', '잔액부족', '잔액 부족',
+    '인증번호', '미납', '결제일', '납부일', '이벤트', '당첨'];
+  const NUM = '\\d{1,3}(?:,\\d{3})+|\\d+';
+  const BALANCE = new RegExp(`(잔액|잔고|누적|누계|사용가능|이용가능)\\s*(?:금액)?\\s*[:：]?\\s*(-?(?:${NUM}))\\s*원?`, 'g');
+  const DATE_TIME = [
+    /\d{2,4}[./-]\d{1,2}[./-]\d{1,2}/g,
+    /\d{1,2}월\s*\d{1,2}일/g,
+    /\d{1,2}\/\d{1,2}/g,
+    /\d{1,2}:\d{2}(?::\d{2})?/g,
+  ];
+  const HINT_PAREN = /\((\d{3,4})\)/g;
+  const HINT_MASK = /(?:^|[^\d*])(\d\*\d\*)(?![\d*])/;
+  const HINT_TAIL = /끝자리\s*(\d{3,4})/;
+  const ACCOUNT_NO = /[\d*]*\*[\d*]+|\d{2,}-[\d*]{2,}(?:-[\d*]+)*/g;
+  const AMOUNT_WON = new RegExp(`(${NUM})\\s*원`, 'g');
+  const AMOUNT_KRW = new RegExp(`KRW\\s*(${NUM})`, 'g');
+  const AMOUNT_AFTER_WORD = /(?:입금|출금|이체|승인|결제|송금|금액)\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d{3,})/;
+  const SENT_TO_ME = /님(?:이|께서)[^\n]{0,25}?(보냈|송금|이체)/;
+  const IN_WORDS = /받았|받기\s*완료|들어왔|환불|충전|캐시백|이자\s*지급/;
+  const OUT_WORDS = /승인|결제|보냈|송금|이체|사용|납부|구매|인출|출금/;
+  const CARD_WORDS = /승인|일시불|할부|체크카드|신용카드/;
+  const PERSON = /([가-힣A-Za-z0-9]{2,20}?)\s*님\s*(?:에게|께|한테|이|께서|으로부터|으로|의)/;
+  const STOP_WORDS = new Set(['승인', '취소', '승인취소', '일시불', '할부', '개월', '입금', '출금', '이체', '송금', '결제',
+    '완료', '잔액', '누적', '체크', '신용', '사용', '금액', '원', '님', '알림', '거래', '내역',
+    '통장', '계좌', '해외', '국내', 'KRW', '정상', '내', '나의', '에게', '으로', '로',
+    '보냈어요', '받았어요', '했어요', '했습니다', '되었습니다', '됐어요', '입니다', '있어요',
+    '입금되었습니다', '출금되었습니다', '승인되었습니다', '결제되었습니다', '자동이체',
+    '보낸', '받은', '분', '사람', '충전', '환불', '카드', 'Web발신', 'web발신']);
+
+  const toMoney = s => { const n = parseInt(String(s).replace(/,/g, ''), 10); return isNaN(n) ? null : n; };
+  const firstMatch = (re, s) => { re.lastIndex = 0; const m = re.exec(s); re.lastIndex = 0; return m; };
+
+  function stripWeb(s) { return s.replace(/\[Web발신\]/g, ' ').replace(/\(Web발신\)/g, ' '); }
+
+  /** 문자 앱 문자를 금융 문자로 볼지 (개인 문자 제외) */
+  function isFinanceText(sender, text) {
+    return /web발신/i.test(text) || !!findInstitution(sender || '') || !!findInstitution(text);
+  }
+
+  function parse(text, sender) {
+    sender = sender || '';
+    if (!isFinanceText(sender, text)) return null;
+    const full = stripWeb(sender + '\n' + text);
+    if (NOT_A_TRANSACTION.some(w => full.includes(w))) return null;
+
+    const bm = firstMatch(BALANCE, full);
+    const balance = bm ? toMoney(bm[2]) : null;
+    let work = full.replace(BALANCE, ' ');
+
+    const hp = firstMatch(HINT_PAREN, work);
+    const ht = HINT_TAIL.exec(work);
+    const hm = HINT_MASK.exec(work);
+    const hint = hp ? hp[1] : ht ? ht[1] : hm ? hm[1] : null;
+
+    for (const r of DATE_TIME) work = work.replace(r, ' ');
+    work = work.replace(HINT_PAREN, ' ').replace(ACCOUNT_NO, ' ');
+
+    const am = firstMatch(AMOUNT_WON, work) || firstMatch(AMOUNT_KRW, work) || AMOUNT_AFTER_WORD.exec(work);
+    if (!am) return null;
+    const amount = toMoney(am[1]);
+    if (!amount || amount <= 0) return null;
+
+    const i = findInstitution(sender) || findInstitution(text);
+    const d = direction(full, i);
+    if (!d) return null;
+
+    const isCardTx = (i && i.type === CARD) || CARD_WORDS.test(full);
+    let type;
+    if (!i) type = isCardTx ? CARD : UNKNOWN;
+    else if (i.type === BANK && isCardTx && d.dir === OUT) type = CARD;
+    else type = i.type;
+
+    return {
+      amount, direction: d.dir, institution: i ? i.name : '기타', instType: type,
+      counterparty: counterparty(text), balance, accountHint: hint, isCancel: d.cancel,
+    };
+  }
+
+  function direction(full, i) {
+    const t = full.replace(/입출금/g, '');
+    if (t.includes('취소')) return { dir: IN, cancel: true };
+    if ((i && i.type === CARD) || CARD_WORDS.test(t)) return { dir: OUT, cancel: false };
+    const iIn = t.indexOf('입금'), iOut = t.indexOf('출금');
+    if (iIn >= 0 || iOut >= 0) {
+      return { dir: (iOut < 0 || (iIn >= 0 && iIn < iOut)) ? IN : OUT, cancel: false };
+    }
+    if (SENT_TO_ME.test(t)) return { dir: IN, cancel: false };
+    if (IN_WORDS.test(t)) return { dir: IN, cancel: false };
+    if (OUT_WORDS.test(t)) return { dir: OUT, cancel: false };
+    return null;
+  }
+
+  function counterparty(text) {
+    const body = stripWeb(text);
+    const pm = PERSON.exec(body);
+    if (pm && !isInstitutionName(pm[1]) && !STOP_WORDS.has(pm[1])) return pm[1];
+
+    let work = body.replace(BALANCE, ' ');
+    for (const r of DATE_TIME) work = work.replace(r, ' ');
+    work = work.replace(HINT_PAREN, ' ').replace(ACCOUNT_NO, ' ').replace(AMOUNT_WON, ' ').replace(AMOUNT_KRW, ' ');
+    work = work.replace(/\[[^\]]*]/g, ' ');
+    for (const a of ALL_ALIASES) work = work.split(a).join(' ');
+    // 대소문자 무시 제거 (kakaopay 등)
+    for (const a of ALL_ALIASES) work = work.replace(new RegExp(a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ');
+    for (const w of ['승인취소', '승인', '일시불', '입출금', '입금', '출금', '체크', '님']) work = work.split(w).join(' ');
+
+    const lines = work.split('\n').map(line =>
+      line.split(/[\s()<>:：,/·|→←\-~"'.]+/).map(s => s.trim()).filter(tok =>
+        tok.length >= 2 && !STOP_WORDS.has(tok) && !tok.includes('*') &&
+        !/^[\d,]+$/.test(tok) && !/^\d+(개월|원)$/.test(tok) &&
+        !tok.endsWith('했어요') && !tok.endsWith('습니다') && !tok.endsWith('어요'))
+    ).filter(l => l.length);
+    if (!lines.length) return null;
+    const s = lines[lines.length - 1].slice(0, 3).join(' ').slice(0, 30).trim();
+    return s || null;
+  }
+
+  // ---------- 중복·이체 ----------
+
+  const DUP_WINDOW_MS = 5 * 60000;
+  const TRANSFER_WINDOW_MS = 10 * 60000;
+
+  function isDuplicate(a, b) {
+    if (a.manual || b.manual) return false;
+    if (a.amount !== b.amount || a.direction !== b.direction) return false;
+    if (Math.abs(a.time - b.time) > DUP_WINDOW_MS) return false;
+    if (a.institution === b.institution) {
+      if (a.balance != null && b.balance != null && a.balance !== b.balance) return false;
+      if (a.accountHint != null && b.accountHint != null && a.accountHint !== b.accountHint) return false;
+      return true;
+    }
+    const types = new Set([a.instType, b.instType]);
+    const is = (x, y) => types.size === 2 && types.has(x) && types.has(y);
+    if (types.has(WALLET) || types.has(UNKNOWN)) return true;
+    if (is(CARD, BANK)) return true;
+    if (is(PAY, CARD)) return true;
+    if (is(PAY, BANK)) return a.direction === OUT;
+    return false;
+  }
+
+  function closest(list, t) {
+    let best = null;
+    for (const x of list) if (!best || Math.abs(x.time - t) < Math.abs(best.time - t)) best = x;
+    return best;
+  }
+
+  function findDuplicate(n, existing) {
+    return closest(existing.filter(x => x.id !== n.id && x.dupOf == null && x.pairId == null && isDuplicate(n, x)), n.time);
+  }
+
+  function person(cp) {
+    const c = (cp || '').trim();
+    if (!c) return null;
+    if (isInstitutionName(c) || findInstitution(c)) return null;
+    if (!/^[가-힣]{2,5}$/.test(c)) return null;
+    return c;
+  }
+  const sameName = (a, b) => a.includes(b) || b.includes(a);
+
+  function isTransferPair(a, b, myName) {
+    if (a.manual || b.manual) return false;
+    if (a.amount !== b.amount || a.direction === b.direction) return false;
+    if (Math.abs(a.time - b.time) > TRANSFER_WINDOW_MS) return false;
+    if (a.dupOf != null || b.dupOf != null || a.pairId != null || b.pairId != null) return false;
+    if (a.isCancel || b.isCancel) return false;
+    const ok = t => t === BANK || t === PAY;
+    if (!ok(a.instType) || !ok(b.instType)) return false;
+    if (a.institution === b.institution &&
+      (a.accountHint == null || b.accountHint == null || a.accountHint === b.accountHint)) return false;
+    const pa = person(a.counterparty), pb = person(b.counterparty);
+    if (pa && pb && !sameName(pa, pb)) return false;
+    const me = (myName || '').trim();
+    if (me) {
+      if (pa && !sameName(pa, me)) return false;
+      if (pb && !sameName(pb, me)) return false;
+    }
+    return true;
+  }
+
+  function findTransferPartner(n, existing, myName) {
+    return closest(existing.filter(x => x.id !== n.id && isTransferPair(n, x, myName)), n.time);
+  }
+
+  /** 짝이 없어도, 보낸/받는 사람이 나면 내 계좌끼리 옮긴 돈 (예: 카카오페이 → 내 은행, 카카오페이 쪽 문자는 없음) */
+  function isSelfTransfer(t, myName) {
+    const me = (myName || '').trim();
+    if (!me || t.isCancel) return false;
+    if (t.instType !== BANK && t.instType !== PAY) return false;
+    const p = person(t.counterparty);
+    return !!p && sameName(p, me);
+  }
+
+  function defaultKind(dir, isCancel) {
+    if (dir === OUT) return 'EXPENSE';
+    return isCancel ? 'EXPENSE' : 'INCOME';
+  }
+
+  // ---------- 카테고리 ----------
+
+  const EXPENSE_CATS = ['식비', '카페', '편의점', '마트·쇼핑', '교통', '주거·통신', '의료', '문화·여가', '송금', '기타'];
+  const INCOME_CATS = ['급여', '용돈·송금', '환급·이자', '기타'];
+  const RULES = [
+    ['카페', ['스타벅스', 'STARBUCKS', '커피', '투썸', '이디야', '메가엠지씨', '메가커피', '빽다방', '카페', '폴바셋', '할리스', '컴포즈', '파스쿠찌', '블루보틀', '공차', '베이커리', '파리바게뜨', '뚜레쥬르']],
+    ['편의점', ['GS25', 'CU', '씨유', '세븐일레븐', '이마트24', '미니스톱', '편의점']],
+    ['식비', ['배달의민족', '배민', '요기요', '쿠팡이츠', '맥도날드', '버거킹', '롯데리아', 'KFC', '맘스터치', '김밥', '식당', '치킨', '피자', '국밥', '분식', '반점', '식육', '고기', '초밥', '스시', '푸드', '레스토랑', '마라', '떡볶이', '도시락', '서브웨이']],
+    ['마트·쇼핑', ['이마트', '홈플러스', '롯데마트', '코스트코', '쿠팡', '컬리', '다이소', '올리브영', '무신사', '11번가', 'G마켓', '지마켓', '옥션', 'SSG', '백화점', '아울렛', '알리', '테무', '마트', '하나로']],
+    ['교통', ['택시', '카카오T', '카카오모빌리티', '티머니', '코레일', 'SRT', '주유', '칼텍스', 'SK에너지', 'S-OIL', '에쓰오일', '현대오일', '버스', '지하철', '하이패스', '도로공사', '주차', '쏘카', '타다']],
+    ['주거·통신', ['SKT', 'SK텔레콤', 'KT', 'LGU', '유플러스', '관리비', '전기', '가스', '수도', '월세', '인터넷']],
+    ['의료', ['병원', '의원', '약국', '치과', '한의원', '내과', '외과', '안과', '피부과']],
+    ['문화·여가', ['CGV', '메가박스', '롯데시네마', '넷플릭스', 'NETFLIX', '유튜브', 'YOUTUBE', '멜론', '스포티파이', '티빙', '웨이브', '디즈니', '야놀자', '여기어때', '인터파크', '교보문고', '예스24', '알라딘', '노래', 'PC방', '헬스', '필라테스']],
+  ];
+
+  function guessCategory(cp, kind, institution) {
+    if (kind === 'TRANSFER') return '이체';
+    const c = cp || '';
+    if (kind === 'INCOME') {
+      if (['급여', '월급', '상여', '보너스'].some(w => c.includes(w))) return '급여';
+      if (['이자', '환급', '캐시백', '환불'].some(w => c.includes(w))) return '환급·이자';
+      if (/^[가-힣]{2,4}$/.test(c)) return '용돈·송금';
+      return '기타';
+    }
+    const lc = c.toLowerCase();
+    for (const [cat, keys] of RULES) if (keys.some(k => lc.includes(k.toLowerCase()))) return cat;
+    const i = BY_NAME[institution];
+    if (i && i.type === PAY && /^[가-힣]{2,4}$/.test(c)) return '송금';
+    return '기타';
+  }
+
+  const api = {
+    IN, OUT, BANK, CARD, PAY, WALLET, UNKNOWN, KIND, EXPENSE_CATS, INCOME_CATS,
+    parse, counterparty, findInstitution, isDuplicate, findDuplicate, isTransferPair,
+    findTransferPartner, isSelfTransfer, defaultKind, guessCategory, TRANSFER_WINDOW_MS,
+  };
+  root.GagyebuCore = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : this);

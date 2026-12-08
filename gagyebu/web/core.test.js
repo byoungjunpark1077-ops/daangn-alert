@@ -1,0 +1,88 @@
+// node --test gagyebu/web/core.test.js  (안드로이드 core 테스트와 같은 사례)
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const C = require('./core.js');
+
+const p = (text, sender = '') => {
+  const r = C.parse(text, sender);
+  assert.ok(r, '인식 실패: ' + text);
+  return r;
+};
+
+test('신한카드 한 줄 문자', () => {
+  const r = p('[Web발신]\n신한카드(1234)승인 홍*동 12,500원(일시불)12/08 13:24 스타벅스 누적1,234,567원');
+  assert.equal(r.amount, 12500); assert.equal(r.direction, 'OUT'); assert.equal(r.institution, '신한카드');
+  assert.equal(r.instType, 'CARD'); assert.equal(r.counterparty, '스타벅스'); assert.equal(r.balance, 1234567);
+  assert.equal(r.accountHint, '1234');
+});
+
+test('KB국민카드 여러 줄 문자', () => {
+  const r = p('[Web발신]\nKB국민카드1*2*승인\n홍*동님\n8,900원 일시불\n12/08 13:24\nGS25 역삼점\n누적345,000원');
+  assert.equal(r.amount, 8900); assert.equal(r.institution, 'KB국민카드');
+  assert.equal(r.counterparty, 'GS25 역삼점'); assert.equal(r.accountHint, '1*2*');
+});
+
+test('국민은행 문자 (원 없음)', () => {
+  const r = p('[Web발신]\n[KB]12/08 13:24 123456**789 홍길동 입금 50,000 잔액 1,234,567');
+  assert.equal(r.amount, 50000); assert.equal(r.direction, 'IN'); assert.equal(r.institution, 'KB국민은행');
+  assert.equal(r.counterparty, '홍길동'); assert.equal(r.balance, 1234567);
+});
+
+test('은행 출금 (입출금 단어 무시)', () => {
+  const r = p('[Web발신]\n신한은행 입출금통장 출금 7,000원 김밥천국');
+  assert.equal(r.direction, 'OUT'); assert.equal(r.counterparty, '김밥천국');
+});
+
+test('카드 승인취소는 환불', () => {
+  const r = p('[Web발신]\n삼성카드 승인취소 홍*동 12,500원 12/08 14:00 스타벅스');
+  assert.equal(r.direction, 'IN'); assert.ok(r.isCancel);
+  assert.equal(C.defaultKind(r.direction, r.isCancel), 'EXPENSE');
+});
+
+test('개인 문자·예정·광고는 무시', () => {
+  assert.equal(C.parse('아까 3,000원 보냈어', '010-1234-5678'), null);
+  assert.equal(C.parse('[Web발신]\n신한은행 12/10 자동이체 출금 예정 금액 55,000원'), null);
+  assert.equal(C.parse('[Web발신]\n(광고) 삼성카드 최대 30,000원 캐시백'), null);
+});
+
+const t0 = 1765000000000, min = m => t0 + m * 60000;
+const tx = (id, institution, instType, direction, o = {}) =>
+  ({ id, institution, instType, direction, amount: 10000, time: t0, ...o });
+
+test('카카오페이 → 은행은 이체', () => {
+  const kakao = tx(1, '카카오페이', 'PAY', 'OUT', { counterparty: '홍길동' });
+  const bank = tx(2, 'KB국민은행', 'BANK', 'IN', { time: min(1), counterparty: '홍길동' });
+  assert.equal(C.findTransferPartner(bank, [kakao], null), kakao);
+  assert.equal(C.findDuplicate(bank, [kakao]), null);
+});
+
+test('이름이 다르면 이체 아님', () => {
+  const a = tx(1, '카카오페이', 'PAY', 'OUT', { counterparty: '김철수' });
+  const b = tx(2, 'KB국민은행', 'BANK', 'IN', { time: min(1), counterparty: '이영희' });
+  assert.equal(C.isTransferPair(a, b, null), false);
+});
+
+test('짝 없이도 보낸 사람이 나면 이체 (아이폰: 카카오페이 문자 없음)', () => {
+  const bank = tx(2, 'KB국민은행', 'BANK', 'IN', { counterparty: '홍길동' });
+  assert.equal(C.isSelfTransfer(bank, '홍길동'), true);
+  assert.equal(C.isSelfTransfer({ ...bank, counterparty: '김철수' }, '홍길동'), false);
+  assert.equal(C.isSelfTransfer({ ...bank, instType: 'CARD' }, '홍길동'), false);
+});
+
+test('체크카드 승인 + 통장 출금은 중복', () => {
+  const card = tx(1, '신한카드', 'CARD', 'OUT', { amount: 7000 });
+  const bank = tx(2, '신한은행', 'BANK', 'OUT', { amount: 7000, time: min(1) });
+  assert.equal(C.findDuplicate(bank, [card]), card);
+});
+
+test('같은 카드 같은 금액이라도 누적이 다르면 별개', () => {
+  const a = tx(1, '신한카드', 'CARD', 'OUT', { amount: 4500, balance: 100000 });
+  const b = tx(2, '신한카드', 'CARD', 'OUT', { amount: 4500, time: min(1), balance: 104500 });
+  assert.equal(C.findDuplicate(b, [a]), null);
+});
+
+test('카테고리', () => {
+  assert.equal(C.guessCategory('스타벅스', 'EXPENSE'), '카페');
+  assert.equal(C.guessCategory('GS25 역삼점', 'EXPENSE'), '편의점');
+  assert.equal(C.guessCategory('김철수', 'EXPENSE', '카카오페이'), '송금');
+});

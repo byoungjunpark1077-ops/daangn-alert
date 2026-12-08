@@ -75,6 +75,14 @@ object Reconciler {
             .filter { isTransferPair(new, it, myName) }
             .minByOrNull { abs(it.time - new.time) }
 
+    /** 짝이 없어도, 보낸/받는 사람이 나면 내 계좌끼리 옮긴 돈 (예: 카카오페이 → 내 은행) */
+    fun isSelfTransfer(t: Tx, myName: String?): Boolean {
+        val me = myName?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        if (t.isCancel || (t.instType != InstType.BANK && t.instType != InstType.PAY)) return false
+        val p = person(t.counterparty) ?: return false
+        return sameName(p, me)
+    }
+
     /** 상대방이 사람 이름처럼 보이면 돌려준다 (가맹점·기관이면 null). */
     private fun person(cp: String?): String? {
         val c = cp?.trim()?.takeIf { it.isNotEmpty() } ?: return null

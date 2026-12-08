@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>알림가계부</title>
+  <meta name="theme-color" content="#2F6B4F">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="가계부">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="icon" href="icon-192.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header id="top">
+    <button class="nav" id="prevMonth" aria-label="이전 달">◀</button>
+    <h1 id="monthTitle"></h1>
+    <button class="nav" id="nextMonth" aria-label="다음 달">▶</button>
+    <button class="sync" id="syncBtn" aria-label="새로 불러오기">↻</button>
+  </header>
+
+  <main>
+    <section id="tab-list" class="tab active"></section>
+    <section id="tab-stats" class="tab"></section>
+    <section id="tab-settings" class="tab"></section>
+  </main>
+
+  <button id="fab" aria-label="직접 넣기">+</button>
+
+  <nav id="tabs">
+    <button data-tab="list" class="active"><span>📒</span>내역</button>
+    <button data-tab="stats"><span>📊</span>통계</button>
+    <button data-tab="settings"><span>⚙️</span>설정</button>
+  </nav>
+
+  <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+  <div id="toast"></div>
+
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -3,9 +3,11 @@ name: 보면대 배포 (GitHub Pages)
 on:
   push:
     branches: [main, "claude/**"]
-    paths-ignore:
-      - "gagyebu/**"
-      - ".github/workflows/gagyebu-apk.yml"
+    # 안드로이드 앱 소스만 바뀐 경우는 건너뛰고, 아이폰 웹앱(gagyebu/web)은 배포
+    paths:
+      - "**"
+      - "!gagyebu/**"
+      - "gagyebu/web/**"
   workflow_dispatch:
 
 permissions:

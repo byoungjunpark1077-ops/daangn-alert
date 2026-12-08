@@ -128,12 +128,14 @@ class Repository private constructor(context: Context) {
         }
 
         val partner = Reconciler.findTransferPartner(newTx, nearby, myName)
-        val kind = if (partner != null) Kind.TRANSFER else defaultKind(p.direction, p.isCancel)
+        val self = partner == null && Reconciler.isSelfTransfer(newTx, myName)
+        val kind = if (partner != null || self) Kind.TRANSFER else defaultKind(p.direction, p.isCancel)
         val id = insertEntry(p, time, raw, kind, dupOf = null)
         if (partner != null) {
             pair(id, partner.id)
             return id to "이체 (짝: #${partner.id})"
         }
+        if (self) return id to "이체 (내 이름)"
         return id to "${kind.label} ${p.amount}원"
     }
 
