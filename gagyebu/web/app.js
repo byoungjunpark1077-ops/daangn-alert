@@ -72,7 +72,26 @@
     return result;
   }
 
+  // 해외 결제: 문자에 원화가 없으니 같은 카드 직전 '누적'과의 차이로 원화를 맞춘다.
+  // 취소는 같은 외화 금액의 승인 건 원화를 그대로 쓴다. 둘 다 안 되면 대략 환율 값 그대로.
+  function fixForeign(p, time) {
+    const f = p.foreign;
+    const same = x => x.foreign && x.institution === p.institution && x.foreign.cur === f.cur && x.foreign.value === f.value;
+    if (p.isCancel) {
+      const orig = S.entries.filter(x => same(x) && !x.isCancel && x.time <= time).sort((a, b) => b.time - a.time)[0];
+      if (orig) return Object.assign({}, p, { amount: orig.amount, fxGuess: !!orig.fxGuess });
+    } else if (p.balance != null) {
+      const prev = S.entries.filter(x => x.institution === p.institution && x.balance != null && x.time < time &&
+        time - x.time < 35 * 86400000 && (!p.accountHint || !x.accountHint || x.accountHint === p.accountHint))
+        .sort((a, b) => b.time - a.time)[0];
+      const diff = prev ? p.balance - prev.balance : 0;
+      if (diff > 0 && diff >= p.amount * 0.6 && diff <= p.amount * 1.6) return Object.assign({}, p, { amount: diff, fxGuess: false });
+    }
+    return Object.assign({}, p, { fxGuess: true });
+  }
+
   function addParsed(p, time, raw) {
+    if (p.foreign) p = fixForeign(p, time);
     const w = C.TRANSFER_WINDOW_MS;
     const nearby = S.entries.filter(e => Math.abs(e.time - time) <= w);
     const nt = Object.assign({ id: 0, time }, p);
@@ -103,7 +122,9 @@
     return {
       id: S.nextId++, time, amount: p.amount, direction: p.direction, institution: p.institution,
       instType: p.instType, accountHint: p.accountHint, counterparty: p.counterparty, balance: p.balance,
-      isCancel: p.isCancel, category: guess(p.counterparty, kind, p.institution), memo: '',
+      isCancel: p.isCancel, category: guess(p.counterparty, kind, p.institution),
+      memo: p.foreign ? `${p.foreign.cur} ${p.foreign.value}${p.fxGuess ? ' · 원화는 대략 환율' : ''}` : '',
+      foreign: p.foreign || null, fxGuess: !!p.fxGuess,
       kind, dupOf: null, pairId: null, manual: false, raw,
     };
   }

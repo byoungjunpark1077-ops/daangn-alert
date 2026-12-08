@@ -9,7 +9,7 @@ object Institutions {
     val all: List<Institution> = listOf(
         // 카드
         i("KB국민카드", InstType.CARD, "국민카드", "KB카드", "KB국민체크", "국민체크"),
-        i("신한카드", InstType.CARD, "신한체크"),
+        i("신한카드", InstType.CARD, "신한체크", "SOL페이", "신한해외"),
         i("삼성카드", InstType.CARD),
         i("현대카드", InstType.CARD),
         i("롯데카드", InstType.CARD),
@@ -24,7 +24,7 @@ object Institutions {
         i("토스뱅크", InstType.BANK),
         i("케이뱅크", InstType.BANK, "K뱅크"),
         i("KB국민은행", InstType.BANK, "국민은행", "KB스타뱅킹", "[KB]", "KB국민"),
-        i("신한은행", InstType.BANK, "신한SOL", "[신한]", "신한"),
+        i("신한은행", InstType.BANK, "신한SOL", "슈퍼SOL", "SOL뱅크", "[신한]", "신한"),
         i("우리은행", InstType.BANK, "우리WON", "[우리]"),
         i("하나은행", InstType.BANK, "[하나]"),
         i("NH농협은행", InstType.BANK, "농협은행", "NH농협", "농협", "[NH]"),

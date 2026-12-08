@@ -110,3 +110,28 @@ test('GS 계열 카테고리', () => {
   assert.equal(C.guessCategory('지에스칼텍스', 'EXPENSE'), '교통');
   assert.equal(C.guessCategory('GS더프레시 역삼', 'EXPENSE'), '마트·쇼핑');
 });
+
+test('실제 신한카드 문자: 지에스(GS)25', () => {
+  const r = p('[Web발신]\n신한카드(0099)승인 박*준 15,100원(일시불)12/08 21:34 지에스(GS)25 누적4,485,352원');
+  assert.equal(r.amount, 15100); assert.equal(r.counterparty, 'GS25');
+  assert.equal(C.guessCategory(r.counterparty, 'EXPENSE'), '편의점');
+});
+
+test('해외승인·해외취소 (외화)', () => {
+  const a = p('[Web발신]\n신한(0099)해외승인 박*준 CAD 50.00 (CA)10/13 04:23 BIKE SHARE 누적6,375,883원');
+  assert.equal(a.institution, '신한카드'); assert.equal(a.instType, 'CARD'); assert.equal(a.direction, 'OUT');
+  assert.deepEqual(a.foreign, { cur: 'CAD', value: 50 }); assert.equal(a.counterparty, 'BIKE SHARE');
+  assert.equal(a.balance, 6375883); assert.ok(a.amount > 0);
+  const c = p('[Web발신]\n신한해외취소 박*준(0099) 10/15 04:48 CAD 50.00 (CA)BIKE SHARE 누적6,427,997원');
+  assert.equal(c.institution, '신한카드'); assert.equal(c.direction, 'IN'); assert.ok(c.isCancel);
+  assert.deepEqual(c.foreign, { cur: 'CAD', value: 50 }); assert.equal(c.counterparty, 'BIKE SHARE');
+  const e = p('[Web발신]\n신한(0099)해외승인 박*준 241.53 유로 (TR)11/09 14:44 LAVOROREED 누적5,337,011원');
+  assert.deepEqual(e.foreign, { cur: 'EUR', value: 241.53 }); assert.equal(e.counterparty, 'LAVOROREED');
+});
+
+test('슈퍼SOL 앱 알림의 카드 결제는 신한카드', () => {
+  const r = p('신한카드 승인 4,500원 메가커피', '신한 슈퍼SOL');
+  assert.equal(r.institution, '신한카드'); assert.equal(r.instType, 'CARD');
+  const b = p('입금 30,000원 홍길동 잔액 100,000원', '신한 슈퍼SOL');
+  assert.equal(b.institution, '신한은행'); assert.equal(b.direction, 'IN');
+});

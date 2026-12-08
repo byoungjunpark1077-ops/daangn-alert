@@ -32,7 +32,30 @@ object Parser {
     private val SENT_TO_ME = Regex("""님(?:이|께서)[^\n]{0,25}?(보냈|송금|이체)""")
     private val IN_WORDS = Regex("""받았|받기\s*완료|들어왔|환불|충전|캐시백|이자\s*지급""")
     private val OUT_WORDS = Regex("""승인|결제|보냈|송금|이체|사용|납부|구매|인출|출금""")
-    private val CARD_WORDS = Regex("""승인|일시불|할부|체크카드|신용카드""")
+    private val CARD_WORDS = Regex("""승인|일시불|할부|체크카드|신용카드|해외취소""")
+
+    // 은행 이름으로 온 카드 결제(예: "신한(0099)해외승인")는 같은 금융그룹 카드로 본다
+    private val CARD_OF = mapOf("신한은행" to "신한카드", "KB국민은행" to "KB국민카드", "우리은행" to "우리카드",
+        "하나은행" to "하나카드", "NH농협은행" to "NH농협카드", "IBK기업은행" to "IBK기업카드", "씨티은행" to "씨티카드")
+
+    // 해외 결제: "CAD 50.00", "241.53 유로" → 원화는 대략 환율로 어림
+    private const val FNUM = """\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"""
+    private val RATE = mapOf("USD" to 1400.0, "CAD" to 1000.0, "EUR" to 1600.0, "JPY" to 9.3, "CNY" to 195.0,
+        "GBP" to 1850.0, "AUD" to 920.0, "NZD" to 830.0, "HKD" to 180.0, "SGD" to 1080.0, "THB" to 42.0,
+        "PHP" to 24.0, "TWD" to 44.0, "CHF" to 1750.0, "MXN" to 75.0, "TRY" to 35.0, "VND" to 0.055,
+        "IDR" to 0.088, "MYR" to 330.0, "AED" to 380.0)
+    private val CUR_WORD = mapOf("달러" to "USD", "유로" to "EUR", "엔" to "JPY", "위안" to "CNY", "파운드" to "GBP", "바트" to "THB")
+    private val FOREIGN_CODE = Regex("""(?:^|[^A-Za-z])(${RATE.keys.joinToString("|")})\s*($FNUM)""")
+    private val FOREIGN_WORD = Regex("""($FNUM)\s*(${CUR_WORD.keys.joinToString("|")})(?![가-힣])""")
+    private val COUNTRY = Regex("""\([A-Z]{2}\)""")
+    private val BRAND_PAREN = Regex("""([가-힣]+)\(([A-Za-z]+)\)(\d+)""")
+
+    private data class Fx(val cur: String, val value: Double, val match: String)
+    private fun findForeign(s: String): Fx? {
+        FOREIGN_CODE.find(s)?.let { return Fx(it.groupValues[1], it.groupValues[2].replace(",", "").toDouble(), it.value) }
+        FOREIGN_WORD.find(s)?.let { return Fx(CUR_WORD.getValue(it.groupValues[2]), it.groupValues[1].replace(",", "").toDouble(), it.value) }
+        return null
+    }
 
     private val PERSON = Regex("""([가-힣A-Za-z0-9]{2,20}?)\s*님\s*(?:에게|께|한테|이|께서|으로부터|으로|의)""")
 
@@ -74,15 +97,23 @@ object Parser {
             ?: HINT_TAIL.find(work)?.groupValues?.get(1)
             ?: HINT_MASK.find(work)?.groupValues?.get(1)
 
+        val fx = findForeign(work)
+        if (fx != null) work = work.replace(fx.match, " ")
+
         // 3) 날짜·시간·계좌번호 지우기
         for (r in DATE_TIME) work = r.replace(work, " ")
         work = HINT_PAREN.replace(work, " ")
         work = ACCOUNT_NO.replace(work, " ")
 
         // 4) 금액
-        val amount = (AMOUNT_WON.find(work) ?: AMOUNT_KRW.find(work) ?: AMOUNT_AFTER_WORD.find(work))
-            ?.groupValues?.get(1)?.toMoney() ?: return null
-        if (amount <= 0) return null
+        var amount = (AMOUNT_WON.find(work) ?: AMOUNT_KRW.find(work) ?: AMOUNT_AFTER_WORD.find(work))
+            ?.groupValues?.get(1)?.toMoney()
+        var foreign: Fx? = null
+        if ((amount == null || amount <= 0) && fx != null && fx.value > 0) {
+            amount = maxOf(1L, Math.round(fx.value * RATE.getValue(fx.cur)))
+            foreign = fx
+        }
+        if (amount == null || amount <= 0) return null
 
         // 5) 기관
         val inst = institutionFor(pkg, title, text)
@@ -91,21 +122,25 @@ object Parser {
         val d = direction(full, inst) ?: return null
 
         val isCardTx = inst?.type == InstType.CARD || CARD_WORDS.containsMatchIn(full)
+        val bankCard = inst?.type == InstType.BANK && isCardTx && (d.first == Direction.OUT || d.second)
         val type = when {
             inst == null -> if (isCardTx) InstType.CARD else InstType.UNKNOWN
-            inst.type == InstType.BANK && isCardTx && d.first == Direction.OUT -> InstType.CARD
+            bankCard -> InstType.CARD
             else -> inst.type
         }
+        val name = inst?.let { if (bankCard) CARD_OF[it.name] ?: it.name else it.name } ?: "기타"
 
         return ParsedTx(
             amount = amount,
             direction = d.first,
-            institution = inst?.name ?: "기타",
+            institution = name,
             instType = type,
             counterparty = counterparty(text),
             balance = balance,
             accountHint = hint,
             isCancel = d.second,
+            foreignCur = foreign?.cur,
+            foreignValue = foreign?.value,
         )
     }
 
@@ -146,6 +181,8 @@ object Parser {
         }
 
         var work = BALANCE.replace(body, " ")
+        findForeign(work)?.let { work = work.replace(it.match, " ") }
+        work = COUNTRY.replace(BRAND_PAREN.replace(work, "$2$3"), " ")
         for (r in DATE_TIME) work = r.replace(work, " ")
         work = HINT_PAREN.replace(work, " ")
         work = ACCOUNT_NO.replace(work, " ")
@@ -156,7 +193,7 @@ object Parser {
         Institutions.all.flatMap { it.aliases }.sortedByDescending { it.length }.forEach {
             work = work.replace(it, " ", ignoreCase = true)
         }
-        for (w in listOf("승인취소", "승인", "일시불", "입출금", "입금", "출금", "체크", "님")) {
+        for (w in listOf("해외승인", "해외취소", "승인취소", "승인", "일시불", "입출금", "입금", "출금", "체크", "님")) {
             work = work.replace(w, " ")
         }
 

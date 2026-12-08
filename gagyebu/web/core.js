@@ -16,7 +16,7 @@
 
   const INSTITUTIONS = [
     inst('KB국민카드', CARD, '국민카드', 'KB카드', 'KB국민체크', '국민체크'),
-    inst('신한카드', CARD, '신한체크'),
+    inst('신한카드', CARD, '신한체크', 'SOL페이', '신한해외'),
     inst('삼성카드', CARD),
     inst('현대카드', CARD),
     inst('롯데카드', CARD),
@@ -30,7 +30,7 @@
     inst('토스뱅크', BANK),
     inst('케이뱅크', BANK, 'K뱅크'),
     inst('KB국민은행', BANK, '국민은행', 'KB스타뱅킹', '[KB]', 'KB국민'),
-    inst('신한은행', BANK, '신한SOL', '[신한]', '신한'),
+    inst('신한은행', BANK, '신한SOL', '슈퍼SOL', 'SOL뱅크', '[신한]', '신한'),
     inst('우리은행', BANK, '우리WON', '[우리]'),
     inst('하나은행', BANK, '[하나]'),
     inst('NH농협은행', BANK, '농협은행', 'NH농협', '농협', '[NH]'),
@@ -53,6 +53,9 @@
     inst('페이코', PAY, 'PAYCO'),
     inst('삼성페이', WALLET, 'Samsung Pay', '삼성월렛', '삼성 월렛'),
   ];
+  // 은행 이름으로 온 카드 결제(예: '신한(0099)해외승인', 슈퍼SOL 알림)는 같은 금융그룹 카드로 본다
+  const CARD_OF = { '신한은행': '신한카드', 'KB국민은행': 'KB국민카드', '우리은행': '우리카드', '하나은행': '하나카드',
+    'NH농협은행': 'NH농협카드', 'IBK기업은행': 'IBK기업카드', '씨티은행': '씨티카드' };
   const BY_NAME = Object.fromEntries(INSTITUTIONS.map(i => [i.name, i]));
   const ALL_ALIASES = INSTITUTIONS.flatMap(i => i.aliases).sort((a, b) => b.length - a.length);
 
@@ -97,7 +100,24 @@
   const SENT_TO_ME = /님(?:이|께서)[^\n]{0,25}?(보냈|송금|이체)/;
   const IN_WORDS = /받았|받기\s*완료|들어왔|환불|충전|캐시백|이자\s*지급/;
   const OUT_WORDS = /승인|결제|보냈|송금|이체|사용|납부|구매|인출|출금/;
-  const CARD_WORDS = /승인|일시불|할부|체크카드|신용카드/;
+  const CARD_WORDS = /승인|일시불|할부|체크카드|신용카드|해외취소/;
+
+  // 해외 결제: 'CAD 50.00', 'USD12.5', '241.53 유로' → 원화는 대략 환율로 어림 (앱에서 누적 차이로 다시 맞춤)
+  const FNUM = '\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?';
+  const RATE = { USD: 1400, CAD: 1000, EUR: 1600, JPY: 9.3, CNY: 195, GBP: 1850, AUD: 920, NZD: 830, HKD: 180,
+    SGD: 1080, THB: 42, PHP: 24, TWD: 44, CHF: 1750, MXN: 75, TRY: 35, VND: 0.055, IDR: 0.088, MYR: 330, AED: 380 };
+  const CUR_WORD = { '달러': 'USD', '유로': 'EUR', '엔': 'JPY', '위안': 'CNY', '파운드': 'GBP', '바트': 'THB' };
+  const CODES = Object.keys(RATE).join('|');
+  const FOREIGN_CODE = new RegExp(`(?:^|[^A-Za-z])(${CODES})\\s*(${FNUM})`);
+  const FOREIGN_WORD = new RegExp(`(${FNUM})\\s*(${Object.keys(CUR_WORD).join('|')})(?![가-힣])`);
+  const COUNTRY = /\([A-Z]{2}\)/g;
+  function findForeign(s) {
+    let m = FOREIGN_CODE.exec(s);
+    if (m) return { cur: m[1], value: parseFloat(m[2].replace(/,/g, '')), match: m[0] };
+    m = FOREIGN_WORD.exec(s);
+    if (m) return { cur: CUR_WORD[m[2]], value: parseFloat(m[1].replace(/,/g, '')), match: m[0] };
+    return null;
+  }
   const PERSON = /([가-힣A-Za-z0-9]{2,20}?)\s*님\s*(?:에게|께|한테|이|께서|으로부터|으로|의)/;
   const STOP_WORDS = new Set(['승인', '취소', '승인취소', '일시불', '할부', '개월', '입금', '출금', '이체', '송금', '결제',
     '완료', '잔액', '누적', '체크', '신용', '사용', '금액', '원', '님', '알림', '거래', '내역',
@@ -131,12 +151,18 @@
     const hm = HINT_MASK.exec(work);
     const hint = hp ? hp[1] : ht ? ht[1] : hm ? hm[1] : null;
 
+    const fx = findForeign(work);
+    if (fx) work = work.replace(fx.match, ' ');
     for (const r of DATE_TIME) work = work.replace(r, ' ');
     work = work.replace(HINT_PAREN, ' ').replace(ACCOUNT_NO, ' ');
 
     const am = firstMatch(AMOUNT_WON, work) || firstMatch(AMOUNT_KRW, work) || AMOUNT_AFTER_WORD.exec(work);
-    if (!am) return null;
-    const amount = toMoney(am[1]);
+    let amount = am ? toMoney(am[1]) : null;
+    let foreign = null;
+    if ((!amount || amount <= 0) && fx && fx.value > 0) {
+      amount = Math.max(1, Math.round(fx.value * RATE[fx.cur]));
+      foreign = { cur: fx.cur, value: fx.value };
+    }
     if (!amount || amount <= 0) return null;
 
     const i = findInstitution(sender) || findInstitution(text);
@@ -144,15 +170,19 @@
     if (!d) return null;
 
     const isCardTx = (i && i.type === CARD) || CARD_WORDS.test(full);
-    let type;
+    let type, name = i ? i.name : '기타';
     if (!i) type = isCardTx ? CARD : UNKNOWN;
-    else if (i.type === BANK && isCardTx && d.dir === OUT) type = CARD;
-    else type = i.type;
+    else if (i.type === BANK && isCardTx && (d.dir === OUT || d.cancel)) {
+      type = CARD;
+      if (CARD_OF[i.name]) name = CARD_OF[i.name];
+    } else type = i.type;
 
-    return {
-      amount, direction: d.dir, institution: i ? i.name : '기타', instType: type,
+    const r = {
+      amount, direction: d.dir, institution: name, instType: type,
       counterparty: counterparty(text), balance, accountHint: hint, isCancel: d.cancel,
     };
+    if (foreign) r.foreign = foreign;
+    return r;
   }
 
   function direction(full, i) {
@@ -175,13 +205,16 @@
     if (pm && !isInstitutionName(pm[1]) && !STOP_WORDS.has(pm[1])) return pm[1];
 
     let work = body.replace(BALANCE, ' ');
+    const fx = findForeign(work);
+    if (fx) work = work.replace(fx.match, ' ');
+    work = work.replace(/([가-힣]+)\(([A-Za-z]+)\)(\d+)/g, '$2$3').replace(COUNTRY, ' ');
     for (const r of DATE_TIME) work = work.replace(r, ' ');
     work = work.replace(HINT_PAREN, ' ').replace(ACCOUNT_NO, ' ').replace(AMOUNT_WON, ' ').replace(AMOUNT_KRW, ' ');
     work = work.replace(/\[[^\]]*]/g, ' ');
     for (const a of ALL_ALIASES) work = work.split(a).join(' ');
     // 대소문자 무시 제거 (kakaopay 등)
     for (const a of ALL_ALIASES) work = work.replace(new RegExp(a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ');
-    for (const w of ['승인취소', '승인', '일시불', '입출금', '입금', '출금', '체크', '님']) work = work.split(w).join(' ');
+    for (const w of ['해외승인', '해외취소', '승인취소', '승인', '일시불', '입출금', '입금', '출금', '체크', '님']) work = work.split(w).join(' ');
 
     const lines = work.split('\n').map(line =>
       line.split(/[\s()<>:：,/·|→←\-~"'.]+/).map(s => s.trim()).filter(tok =>

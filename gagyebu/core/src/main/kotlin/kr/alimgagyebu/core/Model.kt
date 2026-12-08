@@ -29,6 +29,9 @@ data class ParsedTx(
     val balance: Long?,
     val accountHint: String?,
     val isCancel: Boolean,
+    /** 해외 결제면 통화와 외화 금액 (amount 는 대략 환율로 어림한 원화) */
+    val foreignCur: String? = null,
+    val foreignValue: Double? = null,
 )
 
 /** 중복·이체 판단에 필요한 거래 정보. */

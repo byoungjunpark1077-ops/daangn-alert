@@ -162,4 +162,30 @@ class ParserTest {
         assertEquals("교통", Categories.guess("GS칼텍스 역삼주유소", Kind.EXPENSE))
         assertEquals("마트·쇼핑", Categories.guess("GS더프레시 역삼", Kind.EXPENSE))
     }
+
+    @Test fun realShinhanGs25() {
+        val p = assertNotNull(Parser.parse(SMS, "15447200",
+            "[Web발신]\n신한카드(0099)승인 박*준 15,100원(일시불)12/08 21:34 지에스(GS)25 누적4,485,352원"))
+        assertEquals(15100, p.amount)
+        assertEquals("GS25", p.counterparty)
+    }
+
+    @Test fun overseasApproveAndCancel() {
+        val a = assertNotNull(Parser.parse(SMS, "15447200",
+            "[Web발신]\n신한(0099)해외승인 박*준 CAD 50.00 (CA)10/13 04:23 BIKE SHARE 누적6,375,883원"))
+        assertEquals("신한카드", a.institution)
+        assertEquals(InstType.CARD, a.instType)
+        assertEquals(Direction.OUT, a.direction)
+        assertEquals("CAD", a.foreignCur)
+        assertEquals(50.0, a.foreignValue)
+        assertEquals("BIKE SHARE", a.counterparty)
+        val c = assertNotNull(Parser.parse(SMS, "15447200",
+            "[Web발신]\n신한해외취소 박*준(0099) 10/15 04:48 CAD 50.00 (CA)BIKE SHARE 누적6,427,997원"))
+        assertEquals("신한카드", c.institution)
+        assertTrue(c.isCancel)
+        val e = assertNotNull(Parser.parse(SMS, "15447200",
+            "[Web발신]\n신한(0099)해외승인 박*준 241.53 유로 (TR)11/09 14:44 LAVOROREED 누적5,337,011원"))
+        assertEquals("EUR", e.foreignCur)
+        assertEquals("LAVOROREED", e.counterparty)
+    }
 }
