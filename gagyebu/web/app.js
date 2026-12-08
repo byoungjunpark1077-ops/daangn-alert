@@ -10,7 +10,7 @@
 
   // ---------- 저장 ----------
   function blank() {
-    return { entries: [], nextId: 1, lastRow: 0, seen: {}, logs: [], catMemo: {}, settings: { myName: '', url: '', token: '', cycleDay: 8 } };
+    return { entries: [], nextId: 1, lastRow: 0, seen: {}, logs: [], catMemo: {}, settings: { myName: '', url: '', token: '', cycleDay: 8, onnuriRate: 10 } };
   }
   let S;
   try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = blank(); }
@@ -100,6 +100,31 @@
     return Object.assign({}, p, { fxGuess: true });
   }
 
+  // 상품권 할인: 9만 원 내고 10만 원어치 충전 → 상품권으로 쓴 돈은 실제로 90%만 낸 것
+  const DISCOUNTED = new Set(['온누리상품권']);
+  const rateOf = inst => DISCOUNTED.has(inst) ? Math.min(50, Math.max(0, Number(S.settings.onnuriRate) || 0)) : 0;
+  function applyDiscount(p) {
+    const r = rateOf(p.institution);
+    if (!r || p.instType !== 'PAY') return p;
+    const paid = Math.round(p.amount * (100 - r) / 100);
+    return Object.assign({}, p, { amount: paid, face: p.amount,
+      discountMemo: `상품권 ${won(p.amount)} · 할인 ${r}% 반영` });
+  }
+  // 충전 알림(상품권 금액)과 통장 출금(낸 돈)이 둘 다 오면 할인율을 저절로 맞춘다
+  function learnRate(e) {
+    const isCharge = x => x.kind === 'TRANSFER' && x.instType === 'PAY' && x.direction === 'IN' && DISCOUNTED.has(x.institution);
+    const isBank = x => x.kind === 'TRANSFER' && x.instType === 'BANK' && x.direction === 'OUT' && /충전/.test(x.memo || '');
+    const other = S.entries.find(x => x !== e && Math.abs(x.time - e.time) <= 30 * 60000 &&
+      ((isCharge(e) && isBank(x)) || (isBank(e) && isCharge(x))));
+    if (!other) return;
+    const face = isCharge(e) ? (e.face || e.amount) : (other.face || other.amount);
+    const paid = isCharge(e) ? other.amount : e.amount;
+    if (paid < face) {
+      const r = Math.round((1 - paid / face) * 1000) / 10;
+      if (r > 0 && r <= 30) S.settings.onnuriRate = r;
+    }
+  }
+
   // 알림에 '입금/출금'이 없을 때: 같은 계좌 직전 잔액과 비교해서 정한다
   function fixDirection(p, time) {
     const prev = S.entries.filter(x => x.institution === p.institution && x.balance != null && x.time <= time &&
@@ -112,6 +137,8 @@
   function addParsed(p, time, raw) {
     if (p.foreign) p = fixForeign(p, time);
     if (!p.direction) p = fixDirection(p, time);
+    const isCharge = p.instType === 'PAY' && p.direction === 'IN' && !p.isCancel && /충전/.test(raw || '');
+    if (!isCharge) p = applyDiscount(p);
     const w = C.TRANSFER_WINDOW_MS;
     const nearby = S.entries.filter(e => Math.abs(e.time - time) <= w);
     const nt = Object.assign({ id: 0, time }, p);
@@ -135,7 +162,7 @@
     const e = makeEntry(p, time, raw, kind);
     S.entries.push(e);
     if (partner) { pair(e.id, partner.id); return '이체 (짝 있음)'; }
-    if (topUp) { e.memo = e.memo || '충전 (쓴 돈은 결제 알림으로 따로 들어와요)'; return '이체 (충전)'; }
+    if (topUp) { e.memo = e.memo || '충전 (쓴 돈은 결제 알림으로 따로 들어와요)'; learnRate(e); return '이체 (충전)'; }
     if (self) return '이체 (내 이름)';
     return `${KIND_LABEL[kind]} ${won(p.amount)}`;
   }
@@ -147,8 +174,8 @@
       id: S.nextId++, time, amount: p.amount, direction: p.direction, institution: p.institution,
       instType: p.instType, accountHint: p.accountHint, counterparty: p.counterparty, balance: p.balance,
       isCancel: p.isCancel, category: guess(p.counterparty, kind, p.institution),
-      memo: p.dirGuess ? '들어온 돈인지 나간 돈인지 확인해 주세요' : p.foreign ? `${p.foreign.cur} ${p.foreign.value}${p.fxGuess ? ' · 원화는 대략 환율' : ''}` : '',
-      foreign: p.foreign || null, fxGuess: !!p.fxGuess,
+      memo: p.discountMemo ? p.discountMemo : p.dirGuess ? '들어온 돈인지 나간 돈인지 확인해 주세요' : p.foreign ? `${p.foreign.cur} ${p.foreign.value}${p.fxGuess ? ' · 원화는 대략 환율' : ''}` : '',
+      foreign: p.foreign || null, face: p.face || null, fxGuess: !!p.fxGuess,
       kind, dupOf: null, pairId: null, manual: false, raw,
     };
   }
@@ -470,6 +497,11 @@
         은행 입금 문자에 보낸 사람이 내 이름이면 수입이 아니라 이체로 넣습니다.</div>
         <input id="myName" placeholder="예: 홍길동" value="${esc(st.myName)}" style="margin-top:8px"></div>
 
+      <div class="card"><h3>온누리상품권 할인율</h3>
+        <div class="sub">온누리로 결제한 돈은 이 비율만큼 깎아서 실제로 낸 돈으로 넣어요. (예: 10 → 1만 원 결제는 9천 원)
+        충전할 때 통장 출금 알림과 온누리 충전 알림이 둘 다 오면 저절로 맞춰져요.</div>
+        <input id="onnuriRate" type="number" inputmode="decimal" min="0" max="50" step="0.5" value="${esc(String(st.onnuriRate ?? 10))}" style="margin-top:8px"></div>
+
       <div class="card"><h3>카드 결제기간 시작일</h3>
         <div class="sub">카드 탭은 매달 이 날부터 다음 달 전날까지 쓴 돈을 보여 줘요. (예: 8 → 8일 ~ 다음 달 7일)</div>
         <input id="cycleDay" type="number" inputmode="numeric" min="1" max="28" value="${cycleDay()}" style="margin-top:8px"></div>
@@ -719,6 +751,10 @@
   document.addEventListener('input', ev => {
     const t = ev.target;
     if (t.id === 'myName') { S.settings.myName = t.value.trim(); save(); }
+    if (t.id === 'onnuriRate') {
+      const n = parseFloat(t.value);
+      if (n >= 0 && n <= 50) { S.settings.onnuriRate = n; save(); }
+    }
     if (t.id === 'cycleDay') {
       const n = parseInt(t.value, 10);
       if (n >= 1 && n <= 28) {
