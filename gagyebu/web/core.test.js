@@ -191,3 +191,8 @@ test('온누리 충전은 이체, 온누리 결제는 지출', () => {
   const shop = p('[신한카드(0099)승인] 박*준\n- 승인금액: 7,400원(일시불)\n- 가맹점명: 맥도날드', '신한카드');
   assert.equal(C.isTopUp(shop, ''), false);
 });
+
+test('apps-script.txt 는 apps-script.gs 와 같다 (컴퓨터에서 브라우저로 열어 복사하는 용도)', () => {
+  const fs = require('fs'), path = require('path');
+  assert.equal(fs.readFileSync(path.join(__dirname, 'apps-script.txt'), 'utf8'), fs.readFileSync(path.join(__dirname, 'apps-script.gs'), 'utf8'));
+});

@@ -83,6 +83,7 @@ function sendPush_() {
   const sub = JSON.parse(props.getProperty('PUSH_SUB') || 'null');
   const key = JSON.parse(props.getProperty('PUSH_KEY') || 'null');
   if (!sub || !key) return { ok: false, error: 'nosub' };
+  if (!HAS_BIGINT) return { ok: false, error: '프로젝트 설정에서 Chrome V8 런타임 사용을 켜 주세요' };
   const aud = sub.endpoint.match(/^https:\/\/[^/]+/)[0];
   const jwt = vapidJwt_(aud, key);
   const res = UrlFetchApp.fetch(sub.endpoint, {
@@ -123,54 +124,59 @@ function vapidJwt_(aud, key) {
   return input + '.' + b64url_(bigToBytes_(sig.r, 32).concat(bigToBytes_(sig.s, 32)));
 }
 
+// 숫자 뒤 n(BigInt 리터럴)을 못 읽는 환경이 있어서 상수로 둔다
+const HAS_BIGINT = typeof BigInt === 'function'; // 프로젝트 설정에서 'Chrome V8 런타임'이 꺼져 있으면 없음
+const big_ = v => HAS_BIGINT ? BigInt(v) : 0;
+const B0 = big_(0), B1 = big_(1), B2 = big_(2), B3 = big_(3), B4 = big_(4), B8 = big_(8);
+
 // P-256 ECDSA (Apps Script 에 내장된 함수가 없어서 직접 계산)
 const P256 = {
-  p: BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff'),
-  n: BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551'),
-  gx: BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
-  gy: BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5'),
+  p: big_('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff'),
+  n: big_('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551'),
+  gx: big_('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
+  gy: big_('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5'),
 };
-function mod_(a, m) { const r = a % m; return r >= 0n ? r : r + m; }
+function mod_(a, m) { const r = a % m; return r >= B0 ? r : r + m; }
 function inv_(a, m) {
-  let [r0, r1, s0, s1] = [mod_(a, m), m, 1n, 0n];
-  while (r1 !== 0n) { const q = r0 / r1; [r0, r1] = [r1, r0 - q * r1]; [s0, s1] = [s1, s0 - q * s1]; }
+  let [r0, r1, s0, s1] = [mod_(a, m), m, B1, B0];
+  while (r1 !== B0) { const q = r0 / r1; [r0, r1] = [r1, r0 - q * r1]; [s0, s1] = [s1, s0 - q * s1]; }
   return mod_(s0, m);
 }
 // 자코비안 좌표 (X, Y, Z)
 function pDouble_(P) {
   const p = P256.p, [X, Y, Z] = P;
-  if (Y === 0n) return [0n, 1n, 0n];
-  const YY = mod_(Y * Y, p), S = mod_(4n * X * YY, p), ZZ = mod_(Z * Z, p);
-  const M = mod_(3n * (X - ZZ) * (X + ZZ), p);
-  const X3 = mod_(M * M - 2n * S, p);
-  return [X3, mod_(M * (S - X3) - 8n * YY * YY, p), mod_(2n * Y * Z, p)];
+  if (Y === B0) return [B0, B1, B0];
+  const YY = mod_(Y * Y, p), S = mod_(B4 * X * YY, p), ZZ = mod_(Z * Z, p);
+  const M = mod_(B3 * (X - ZZ) * (X + ZZ), p);
+  const X3 = mod_(M * M - B2 * S, p);
+  return [X3, mod_(M * (S - X3) - B8 * YY * YY, p), mod_(B2 * Y * Z, p)];
 }
 function pAdd_(P, Q) {
   const p = P256.p;
-  if (P[2] === 0n) return Q;
-  if (Q[2] === 0n) return P;
+  if (P[2] === B0) return Q;
+  if (Q[2] === B0) return P;
   const Z1Z1 = mod_(P[2] * P[2], p), Z2Z2 = mod_(Q[2] * Q[2], p);
   const U1 = mod_(P[0] * Z2Z2, p), U2 = mod_(Q[0] * Z1Z1, p);
   const S1 = mod_(P[1] * Q[2] * Z2Z2, p), S2 = mod_(Q[1] * P[2] * Z1Z1, p);
-  if (U1 === U2) return S1 === S2 ? pDouble_(P) : [0n, 1n, 0n];
+  if (U1 === U2) return S1 === S2 ? pDouble_(P) : [B0, B1, B0];
   const H = mod_(U2 - U1, p), R = mod_(S2 - S1, p), HH = mod_(H * H, p), HHH = mod_(H * HH, p);
-  const X3 = mod_(R * R - HHH - 2n * U1 * HH, p);
+  const X3 = mod_(R * R - HHH - B2 * U1 * HH, p);
   return [X3, mod_(R * (U1 * HH - X3) - S1 * HHH, p), mod_(H * P[2] * Q[2], p)];
 }
 function pMul_(k) {
-  let R = [0n, 1n, 0n], A = [P256.gx, P256.gy, 1n];
-  while (k > 0n) { if (k & 1n) R = pAdd_(R, A); A = pDouble_(A); k >>= 1n; }
+  let R = [B0, B1, B0], A = [P256.gx, P256.gy, B1];
+  while (k > B0) { if (k & B1) R = pAdd_(R, A); A = pDouble_(A); k >>= B1; }
   const zi = inv_(R[2], P256.p), zi2 = mod_(zi * zi, P256.p);
   return [mod_(R[0] * zi2, P256.p), mod_(R[1] * zi2 * zi, P256.p)];
 }
 function p256Sign_(z, d) {
   const n = P256.n;
   for (;;) {
-    const k = mod_(randomBig_(), n - 1n) + 1n;
+    const k = mod_(randomBig_(), n - B1) + B1;
     const r = mod_(pMul_(k)[0], n);
-    if (r === 0n) continue;
+    if (r === B0) continue;
     const s = mod_(inv_(k, n) * (z + r * d), n);
-    if (s === 0n) continue;
+    if (s === B0) continue;
     return { r: r, s: s };
   }
 }
