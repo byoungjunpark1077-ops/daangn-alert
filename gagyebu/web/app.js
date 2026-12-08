@@ -332,14 +332,19 @@
       <span class="amt ${cls}">${amt}</span></button>`;
   }
   // 하루씩 묶어서 그린다. rows: [{time, html, sum}]
-  function byDay(rows, sumLabel) {
+  // cumLabel 이 있으면 그날까지의 누적도 같이 (rows 는 최신순)
+  function byDay(rows, sumLabel, cumLabel) {
     const days = new Map();
     for (const r of rows) { const k = dayKey(r.time); if (!days.has(k)) days.set(k, []); days.get(k).push(r); }
+    const lists = [...days.values()];
+    const sums = lists.map(l => l.reduce((s, r) => s + (r.sum || 0), 0));
+    const cums = []; let acc = 0;
+    for (let i = lists.length - 1; i >= 0; i--) { acc += sums[i]; cums[i] = acc; }
     let h = '';
-    for (const list of days.values()) {
-      const sum = list.reduce((s, r) => s + (r.sum || 0), 0);
-      h += `<div class="day">${dayLabel(list[0].time)}${sum ? `<span>${sumLabel(sum)}</span>` : ''}</div>` + list.map(r => r.html).join('');
-    }
+    lists.forEach((list, i) => {
+      const parts = [sums[i] ? sumLabel(sums[i]) : null, cumLabel ? cumLabel(cums[i]) : null].filter(Boolean).join(' · ');
+      h += `<div class="day">${dayLabel(list[0].time)}${parts ? `<span>${parts}</span>` : ''}</div>` + list.map(r => r.html).join('');
+    });
     return h;
   }
   function connectWarn() {
@@ -366,10 +371,10 @@
     const now = Date.now();
     const daysLeft = now >= start && now < end ? Math.ceil((end - now) / 86400000) : null;
     let h = connectWarn();
-    h += `<div class="card"><div class="sub">이번 결제기간 카드 사용</div>
+    h += `<div class="card"><div class="sub">이번 결제기간 모든 카드 누적 사용</div>
       <div class="big xl">${won(total)}</div>
       <div class="sub">${cycleTitle()}${daysLeft != null ? ` · ${daysLeft}일 남음` : ''} · ${list.length}건</div>
-      ${cards.size > 1 ? '<hr>' + [...cards].map(([k, v]) =>
+      ${cards.size ? '<hr>' + [...cards].sort((a, b) => b[1] - a[1]).map(([k, v]) =>
         `<div class="row2"><span>💳 ${esc(k)}</span><b>${won(v)}</b></div>`).join('') : ''}
     </div>`;
     if (!list.length) h += `<div class="empty">이 기간 카드 사용 내역이 없어요.<br>결제기간 시작일은 설정에서 바꿀 수 있어요 (지금: 매달 ${cycleDay()}일).</div>`;
@@ -379,7 +384,7 @@
       const sub = [c.institution, hhmm(e.time), e.category, e.memo || null].filter(Boolean).join(' · ');
       return { time: e.time, sum: amt(x), html: itemHtml(e.id, refund ? '↩️' : emoji(e), c.counterparty || e.counterparty || c.institution, sub,
         refund ? '+' + won(e.amount) + ' 취소' : '-' + won(e.amount), refund ? 'income' : 'expense') };
-    }), s => (s > 0 ? '-' : '+') + won(Math.abs(s)));
+    }), s => (s > 0 ? '-' : '+') + won(Math.abs(s)), c => `누적 ${won(c)}`);
     $('#tab-card').innerHTML = h;
   }
 
