@@ -65,6 +65,77 @@
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(S)); }
     catch (e) { toast('저장 공간이 부족해요. 설정에서 백업 후 오래된 기록을 정리해 주세요.'); }
+    if (S.settings.push) writePushConfig();
+  }
+
+  // 알림용 설정: 서비스워커가 푸시를 받으면 이 값(지금까지의 이번 기간 누적 + 마지막으로 읽은 줄)에
+  // 시트의 새 문자를 더해서 누적을 계산한다.
+  function writePushConfig() {
+    if (!('caches' in window)) return;
+    const day = Math.min(28, Math.max(1, Number(S.settings.cycleDay) || 1));
+    const d = new Date(); let y = d.getFullYear(), m = d.getMonth();
+    if (d.getDate() < day) { m--; if (m < 0) { m = 11; y--; } }
+    const start = new Date(y, m, day).getTime(), end = new Date(y, m + 1, day).getTime();
+    let total = 0;
+    for (const e of S.entries) {
+      if (e.time < start || e.time >= end || e.dupOf != null) continue;
+      if (e.instType !== 'CARD' && !S.entries.some(x => x.dupOf === e.id && x.instType === 'CARD')) continue;
+      total += e.direction === 'OUT' ? e.amount : -e.amount;
+    }
+    const cfg = { url: S.settings.url, token: S.settings.token, row: S.lastRow, cycleDay: day, cycleStart: start, total };
+    caches.open('gagyebu-config').then(c => c.put('config', new Response(JSON.stringify(cfg), { headers: { 'Content-Type': 'application/json' } }))).catch(() => {});
+  }
+
+  const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+  async function postScript(body) {
+    const res = await fetch(S.settings.url.trim(), { method: 'POST', body: JSON.stringify(Object.assign({ token: S.settings.token }, body)) });
+    return res.json();
+  }
+  async function enablePush() {
+    if (!S.settings.url) { toast('먼저 구글 시트를 연결하세요'); return; }
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      toast('홈 화면에 추가한 가계부 앱에서 열어야 알림을 켤 수 있어요 (iOS 16.4 이상)'); return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('알림이 허용되지 않았어요. 설정 → 알림 → 가계부에서 허용해 주세요'); return; }
+    try {
+      if (!S.settings.vapid) {
+        const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
+        const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+        const raw = await crypto.subtle.exportKey('raw', kp.publicKey);
+        S.settings.vapid = { d: jwk.d, pub: b64u(raw) };
+      }
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (sub && b64u(sub.options.applicationServerKey || new ArrayBuffer(0)) !== S.settings.vapid.pub) { await sub.unsubscribe(); sub = null; }
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(S.settings.vapid.pub) });
+      const j = await postScript({ action: 'subscribe', subscription: sub.toJSON(), vapid: S.settings.vapid });
+      if (!j.ok) {
+        toast(j.error === 'empty' ? '구글 시트 코드를 새 버전으로 바꿔야 해요 (아래 안내 참고)' : '시트 오류: ' + j.error);
+        save(); return;
+      }
+      S.settings.push = true; save(); render();
+      toast('알림을 켰어요. 시험 알림을 보내 보세요');
+    } catch (e) { toast('알림을 켜지 못했어요: ' + e.message); }
+  }
+  async function disablePush() {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) await sub.unsubscribe();
+      await postScript({ action: 'unsubscribe' });
+    } catch (e) { /* 그래도 끈 걸로 */ }
+    S.settings.push = false; save(); render(); toast('알림을 껐어요');
+  }
+  async function testPush() {
+    try {
+      writePushConfig();
+      const j = await postScript({ action: 'testpush' });
+      if (j.ok) toast('보냈어요. 몇 초 안에 알림이 와요');
+      else if (j.error === 'empty') toast('구글 시트 코드를 새 버전으로 바꿔야 해요 (아래 안내 참고)');
+      else toast('알림을 못 보냈어요: ' + (j.error || j.status) + (j.detail ? ' ' + j.detail : ''));
+    } catch (e) { toast('시트에 연결하지 못했어요: ' + e.message); }
   }
   save();
 
@@ -497,6 +568,16 @@
         은행 입금 문자에 보낸 사람이 내 이름이면 수입이 아니라 이체로 넣습니다.</div>
         <input id="myName" placeholder="예: 홍길동" value="${esc(st.myName)}" style="margin-top:8px"></div>
 
+      <div class="card"><h3>카드 결제 알림 ${st.push ? '<span class="ok">✓ 켜짐</span>' : ''}</h3>
+        <div class="sub">카드를 쓰면 이 앱에서 "💳 신한카드 15,100원 · GS25 / 이번 결제기간 누적 120,600원" 알림이 와요.
+        홈 화면에 추가한 가계부 앱에서 켜야 해요.</div>
+        <div class="sub" style="margin-top:6px"><b>처음 한 번:</b> 구글 시트 코드를 새 버전으로 바꿔 주세요 —
+          아래 1번의 <b>코드 복사</b> → script.google.com 의 내 프로젝트에 전부 바꿔 붙여넣고 저장 →
+          맨 위 함수 목록에서 <b>setup</b> 을 고르고 <b>▶ 실행</b> → 권한 허용 →
+          <b>배포 → 배포 관리 → ✏️ → 버전: 새 버전 → 배포</b> (주소는 그대로예요).</div>
+        ${st.push ? '<button class="btn" id="testPush">시험 알림 보내기</button><button class="btn line" id="pushOff">알림 끄기</button>'
+          : '<button class="btn" id="pushOn">알림 켜기</button>'}</div>
+
       <div class="card"><h3>온누리상품권 할인율</h3>
         <div class="sub">온누리로 결제한 돈은 이 비율만큼 깎아서 실제로 낸 돈으로 넣어요. (예: 10 → 1만 원 결제는 9천 원)
         충전할 때 통장 출금 알림과 온누리 충전 알림이 둘 다 오면 저절로 맞춰져요.</div>
@@ -720,6 +801,9 @@
       case 'prevMonth': if (tab === 'card') cycle = shift(cycle, -1); else month = shift(month, -1); render(); break;
       case 'nextMonth': if (tab === 'card') cycle = shift(cycle, 1); else month = shift(month, 1); render(); break;
       case 'syncBtn': sync({ loud: true }); break;
+      case 'pushOn': enablePush(); break;
+      case 'pushOff': disablePush(); break;
+      case 'testPush': testPush(); break;
       case 'fab': addDialog(); break;
       case 'copyScript': {
         try {
