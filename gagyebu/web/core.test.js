@@ -140,3 +140,12 @@ test('슈퍼SOL 이름으로 와도 내용이 신한카드 결제면 카드', ()
   const r = p('신한카드 4,500원 결제 메가커피', '신한 슈퍼SOL');
   assert.equal(r.institution, '신한카드'); assert.equal(r.instType, 'CARD'); assert.equal(r.direction, 'OUT');
 });
+
+test('하나카드·현대카드 문자, 잘린 가맹점 이름', () => {
+  const h = p('[Web발신]\n하나(1234)박*준님 12/08 21:34 일시불 15,100원 GS25 누적1,234,567원');
+  assert.equal(h.institution, '하나카드'); assert.equal(h.instType, 'CARD'); assert.equal(h.counterparty, 'GS25');
+  const d = p('[Web발신]\n현대카드 승인\n박*준\n15,100원 일시불\n12/08 21:34\nGS25 역삼점\n누적 1,234,567원');
+  assert.equal(d.institution, '현대카드'); assert.equal(d.counterparty, 'GS25 역삼점');
+  const k = p('[Web발신]\n신한카드(0099)승인 박*준 29,000원(일시불)12/08 22:10 주식회사 카 누적4,514,352원');
+  assert.equal(k.counterparty, '주식회사 카');
+});

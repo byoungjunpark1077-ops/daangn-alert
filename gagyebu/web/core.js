@@ -32,7 +32,7 @@
     inst('KB국민은행', BANK, '국민은행', 'KB스타뱅킹', '[KB]', 'KB국민'),
     inst('신한은행', BANK, '신한SOL', '슈퍼SOL', 'SOL뱅크', '[신한]', '신한'),
     inst('우리은행', BANK, '우리WON', '[우리]'),
-    inst('하나은행', BANK, '[하나]'),
+    inst('하나은행', BANK, '[하나]', '하나'),
     inst('NH농협은행', BANK, '농협은행', 'NH농협', '농협', '[NH]'),
     inst('IBK기업은행', BANK, '기업은행', 'IBK'),
     inst('SC제일은행', BANK, 'SC제일', '제일은행'),
@@ -218,8 +218,10 @@
     for (const a of ALL_ALIASES) work = work.replace(new RegExp(a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ');
     for (const w of ['해외승인', '해외취소', '승인취소', '승인', '일시불', '입출금', '입금', '출금', '체크', '님']) work = work.split(w).join(' ');
 
+    // '주식회사 카'처럼 잘린 이름은 한 덩어리로 (카드사가 가맹점 이름을 잘라서 보냄)
+    work = work.replace(/(주식회사|유한회사|\(주\))\s*([가-힣A-Za-z0-9]+)/g, (m, a, b) => '주식회사_' + b);
     const lines = work.split('\n').map(line =>
-      line.split(/[\s()<>:：,/·|→←\-~"'.]+/).map(s => s.trim()).filter(tok =>
+      line.split(/[\s()<>:：,/·|→←\-~"'.]+/).map(s => s.trim().replace(/^주식회사_/, '주식회사 ')).filter(tok =>
         tok.length >= 2 && !STOP_WORDS.has(tok) && !tok.includes('*') &&
         !/^[\d,]+$/.test(tok) && !/^\d+(개월|원)$/.test(tok) &&
         !tok.endsWith('했어요') && !tok.endsWith('습니다') && !tok.endsWith('어요'))

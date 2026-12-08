@@ -26,7 +26,7 @@ object Institutions {
         i("KB국민은행", InstType.BANK, "국민은행", "KB스타뱅킹", "[KB]", "KB국민"),
         i("신한은행", InstType.BANK, "신한SOL", "슈퍼SOL", "SOL뱅크", "[신한]", "신한"),
         i("우리은행", InstType.BANK, "우리WON", "[우리]"),
-        i("하나은행", InstType.BANK, "[하나]"),
+        i("하나은행", InstType.BANK, "[하나]", "하나"),
         i("NH농협은행", InstType.BANK, "농협은행", "NH농협", "농협", "[NH]"),
         i("IBK기업은행", InstType.BANK, "기업은행", "IBK"),
         i("SC제일은행", InstType.BANK, "SC제일", "제일은행"),

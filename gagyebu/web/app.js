@@ -24,10 +24,11 @@
   // 내가 고친 카테고리를 기억해서, 같은 가게가 다시 나오면 그대로 쓴다.
   const norm = s => String(s || '').replace(/\s+/g, '').toUpperCase();
   const firstWord = s => norm(String(s || '').trim().split(/\s+/)[0]);
+  const GENERIC = new Set(['주식회사', '유한회사', '(주)', '주', '㈜']);
   function memoKeys(cp, kind) {
     const keys = [kind + ':' + norm(cp)];
     const f = firstWord(cp);
-    if (f.length >= 2 && f !== norm(cp)) keys.push(kind + ':' + f);
+    if (f.length >= 2 && f !== norm(cp) && !GENERIC.has(f)) keys.push(kind + ':' + f);
     return keys;
   }
   function guess(cp, kind, inst) {
@@ -36,12 +37,21 @@
     }
     return C.guessCategory(cp, kind, inst);
   }
-  function learn(e) {
+  function learn(e, oldCp) {
     if (!e.counterparty || e.kind === 'TRANSFER') return 0;
     for (const k of memoKeys(e.counterparty, e.kind)) S.catMemo[k] = e.category;
+    // 이름을 고쳤으면 원래 문자에 찍히는 이름으로도 기억 (예: '주식회사 카' → '카카오선물하기')
+    if (oldCp && oldCp !== e.counterparty) {
+      for (const k of memoKeys(oldCp, e.kind)) S.catMemo[k] = e.category;
+      S.nameMemo = S.nameMemo || {};
+      S.nameMemo[norm(oldCp)] = e.counterparty;
+    }
     let n = 0;
     for (const x of S.entries) {
-      if (x === e || x.catSet || x.kind !== e.kind || !x.counterparty) continue;
+      if (x === e || x.kind !== e.kind || !x.counterparty) continue;
+      const nm = S.nameMemo && S.nameMemo[norm(x.counterparty)];
+      if (nm && nm !== x.counterparty) { x.counterparty = nm; n++; }
+      if (x.catSet) continue;
       const c = guess(x.counterparty, x.kind, x.institution);
       if (c !== x.category) { x.category = c; n++; }
     }
@@ -119,6 +129,8 @@
   }
 
   function makeEntry(p, time, raw, kind) {
+    const nm = p.counterparty && S.nameMemo && S.nameMemo[norm(p.counterparty)];
+    if (nm) p = Object.assign({}, p, { counterparty: nm });
     return {
       id: S.nextId++, time, amount: p.amount, direction: p.direction, institution: p.institution,
       instType: p.instType, accountHint: p.accountHint, counterparty: p.counterparty, balance: p.balance,
@@ -574,7 +586,7 @@
         category: kind === 'TRANSFER' ? '이체' : (val('category') || e.category) });
       if (kind !== 'TRANSFER' && e.counterparty && (e.category !== before || e.counterparty !== beforeCp)) {
         e.catSet = true;
-        const n = learn(e);
+        const n = learn(e, beforeCp);
         toast(`앞으로 '${e.counterparty}'은(는) ${e.category}(으)로 넣을게요` + (n ? ` · ${n}건 같이 바꿈` : ''));
       }
       save(); render();
