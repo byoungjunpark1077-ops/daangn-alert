@@ -3,6 +3,9 @@ name: 보면대 배포 (GitHub Pages)
 on:
   push:
     branches: [main, "claude/**"]
+    paths-ignore:
+      - "gagyebu/**"
+      - ".github/workflows/gagyebu-apk.yml"
   workflow_dispatch:
 
 permissions:
