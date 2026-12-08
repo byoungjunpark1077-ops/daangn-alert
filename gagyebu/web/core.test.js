@@ -86,3 +86,20 @@ test('카테고리', () => {
   assert.equal(C.guessCategory('GS25 역삼점', 'EXPENSE'), '편의점');
   assert.equal(C.guessCategory('김철수', 'EXPENSE', '카카오페이'), '송금');
 });
+
+test('신한은행 문자 ("신한"으로 시작)', () => {
+  const r = p('[Web발신]\n신한12/08 13:24\n110-***-123456\n출금 12,500\n잔액 1,234,567\n 홍길동');
+  assert.equal(r.amount, 12500); assert.equal(r.direction, 'OUT'); assert.equal(r.institution, '신한은행');
+  assert.equal(r.instType, 'BANK'); assert.equal(r.counterparty, '홍길동'); assert.equal(r.balance, 1234567);
+});
+
+test('신한체크 승인은 신한카드', () => {
+  const r = p('[Web발신]\n신한체크승인 홍*동 4,500원 12/08 13:24 메가커피');
+  assert.equal(r.institution, '신한카드'); assert.equal(r.instType, 'CARD');
+});
+
+test('신한체크 승인 + 신한은행 출금 문자는 한 건', () => {
+  const card = { id: 1, time: 0, ...C.parse('[Web발신]\n신한체크승인 홍*동 4,500원 12/08 13:24 메가커피') };
+  const bank = { id: 2, time: 30000, ...C.parse('[Web발신]\n신한12/08 13:24\n110-***-123456\n출금 4,500\n잔액 95,500\n 신한체크') };
+  assert.equal(C.findDuplicate(bank, [card]), card);
+});

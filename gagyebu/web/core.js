@@ -30,7 +30,7 @@
     inst('토스뱅크', BANK),
     inst('케이뱅크', BANK, 'K뱅크'),
     inst('KB국민은행', BANK, '국민은행', 'KB스타뱅킹', '[KB]', 'KB국민'),
-    inst('신한은행', BANK, '신한SOL', '[신한]'),
+    inst('신한은행', BANK, '신한SOL', '[신한]', '신한'),
     inst('우리은행', BANK, '우리WON', '[우리]'),
     inst('하나은행', BANK, '[하나]'),
     inst('NH농협은행', BANK, '농협은행', 'NH농협', '농협', '[NH]'),

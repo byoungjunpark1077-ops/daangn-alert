@@ -130,4 +130,29 @@ class ParserTest {
         assertEquals(InstType.WALLET, p.instType)
         assertEquals(Direction.OUT, p.direction)
     }
+
+    @Test fun shinhanBankSms() {
+        val p = assertNotNull(Parser.parse(SMS, "15778000",
+            "[Web발신]\n신한12/08 13:24\n110-***-123456\n출금 12,500\n잔액 1,234,567\n 홍길동"))
+        assertEquals(12500, p.amount)
+        assertEquals(Direction.OUT, p.direction)
+        assertEquals("신한은행", p.institution)
+        assertEquals(InstType.BANK, p.instType)
+        assertEquals("홍길동", p.counterparty)
+        assertEquals(1234567, p.balance)
+    }
+
+    @Test fun shinhanBankSmsIncoming() {
+        val p = assertNotNull(Parser.parse(SMS, "15778000",
+            "[Web발신]\n신한12/08 13:30\n110-***-123456\n입금 50,000\n잔액 1,284,567\n 카카오페이"))
+        assertEquals(Direction.IN, p.direction)
+        assertEquals("신한은행", p.institution)
+    }
+
+    @Test fun shinhanCheckCardStillCard() {
+        val p = assertNotNull(Parser.parse(SMS, "15447200",
+            "[Web발신]\n신한체크승인 홍*동 4,500원 12/08 13:24 메가커피"))
+        assertEquals("신한카드", p.institution)
+        assertEquals(InstType.CARD, p.instType)
+    }
 }
