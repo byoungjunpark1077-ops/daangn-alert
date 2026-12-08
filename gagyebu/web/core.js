@@ -313,6 +313,17 @@
   }
 
   /** 짝이 없어도, 보낸/받는 사람이 나면 내 계좌끼리 옮긴 돈 (예: 카카오페이 → 내 은행, 카카오페이 쪽 문자는 없음) */
+  // 선불·상품권 충전: 통장에서 온누리상품권 사러 나간 돈, 페이 앱에 '충전'으로 들어온 돈은
+  // 쓴 돈이 아니라 내 돈을 옮긴 것(이체). 실제 사용은 그 앱의 결제 알림으로 따로 잡힌다.
+  const TOPUP_TARGET = /온누리|조폐공사|KOMSCO/i;
+  function isTopUp(t, text) {
+    if (t.isCancel) return false;
+    const all = (t.counterparty || '') + ' ' + (text || '');
+    if (t.instType === BANK && t.direction === OUT && TOPUP_TARGET.test(all)) return true;
+    if (t.instType === PAY && t.direction === IN && /충전/.test(all)) return true;
+    return false;
+  }
+
   function isSelfTransfer(t, myName) {
     const me = (myName || '').trim();
     if (!me || t.isCancel) return false;
@@ -363,7 +374,7 @@
   const api = {
     IN, OUT, BANK, CARD, PAY, WALLET, UNKNOWN, KIND, EXPENSE_CATS, INCOME_CATS,
     parse, counterparty, findInstitution, isDuplicate, findDuplicate, isTransferPair,
-    findTransferPartner, isSelfTransfer, defaultKind, guessCategory, TRANSFER_WINDOW_MS,
+    findTransferPartner, isSelfTransfer, isTopUp, defaultKind, guessCategory, TRANSFER_WINDOW_MS,
   };
   root.GagyebuCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

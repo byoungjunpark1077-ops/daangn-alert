@@ -180,3 +180,14 @@ test('디지털온누리 앱 알림', () => {
   assert.equal(r.amount, 24000); assert.equal(r.direction, 'OUT'); assert.equal(r.counterparty, '땡겨요');
   assert.equal(C.guessCategory(r.counterparty, 'EXPENSE', r.institution), '식비');
 });
+
+test('온누리 충전은 이체, 온누리 결제는 지출', () => {
+  const bank = p('출금\n90,000원 디지털온누리 입출금(6373)\n12.09 10:00 잔액  925,205원', '신한 슈퍼SOL');
+  assert.equal(C.isTopUp(bank, '디지털온누리'), true);
+  const chg = p('100,000원이 충전되었어요.', '온누리상품권');
+  assert.equal(chg.direction, 'IN'); assert.equal(C.isTopUp(chg, '100,000원이 충전되었어요.'), true);
+  const pay = p('박병준님, 땡겨요에서 24,000원이 결제되었어요.', '온누리상품권');
+  assert.equal(C.isTopUp(pay, ''), false);
+  const shop = p('[신한카드(0099)승인] 박*준\n- 승인금액: 7,400원(일시불)\n- 가맹점명: 맥도날드', '신한카드');
+  assert.equal(C.isTopUp(shop, ''), false);
+});

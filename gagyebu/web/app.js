@@ -130,10 +130,12 @@
 
     const partner = C.findTransferPartner(nt, nearby, S.settings.myName);
     const self = !partner && C.isSelfTransfer(nt, S.settings.myName);
-    const kind = (partner || self) ? 'TRANSFER' : C.defaultKind(p.direction, p.isCancel);
+    const topUp = !partner && !self && C.isTopUp(nt, raw);
+    const kind = (partner || self || topUp) ? 'TRANSFER' : C.defaultKind(p.direction, p.isCancel);
     const e = makeEntry(p, time, raw, kind);
     S.entries.push(e);
     if (partner) { pair(e.id, partner.id); return '이체 (짝 있음)'; }
+    if (topUp) { e.memo = e.memo || '충전 (쓴 돈은 결제 알림으로 따로 들어와요)'; return '이체 (충전)'; }
     if (self) return '이체 (내 이름)';
     return `${KIND_LABEL[kind]} ${won(p.amount)}`;
   }
