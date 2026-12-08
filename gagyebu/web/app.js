@@ -100,8 +100,18 @@
     return Object.assign({}, p, { fxGuess: true });
   }
 
+  // 알림에 '입금/출금'이 없을 때: 같은 계좌 직전 잔액과 비교해서 정한다
+  function fixDirection(p, time) {
+    const prev = S.entries.filter(x => x.institution === p.institution && x.balance != null && x.time <= time &&
+      (!p.accountHint || !x.accountHint || x.accountHint === p.accountHint)).sort((a, b) => b.time - a.time || b.id - a.id)[0];
+    if (prev && prev.balance - p.amount === p.balance) return Object.assign({}, p, { direction: 'OUT' });
+    if (prev && prev.balance + p.amount === p.balance) return Object.assign({}, p, { direction: 'IN' });
+    return Object.assign({}, p, { direction: 'OUT', dirGuess: true });
+  }
+
   function addParsed(p, time, raw) {
     if (p.foreign) p = fixForeign(p, time);
+    if (!p.direction) p = fixDirection(p, time);
     const w = C.TRANSFER_WINDOW_MS;
     const nearby = S.entries.filter(e => Math.abs(e.time - time) <= w);
     const nt = Object.assign({ id: 0, time }, p);
@@ -135,7 +145,7 @@
       id: S.nextId++, time, amount: p.amount, direction: p.direction, institution: p.institution,
       instType: p.instType, accountHint: p.accountHint, counterparty: p.counterparty, balance: p.balance,
       isCancel: p.isCancel, category: guess(p.counterparty, kind, p.institution),
-      memo: p.foreign ? `${p.foreign.cur} ${p.foreign.value}${p.fxGuess ? ' · 원화는 대략 환율' : ''}` : '',
+      memo: p.dirGuess ? '들어온 돈인지 나간 돈인지 확인해 주세요' : p.foreign ? `${p.foreign.cur} ${p.foreign.value}${p.fxGuess ? ' · 원화는 대략 환율' : ''}` : '',
       foreign: p.foreign || null, fxGuess: !!p.fxGuess,
       kind, dupOf: null, pairId: null, manual: false, raw,
     };

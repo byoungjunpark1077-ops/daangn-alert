@@ -168,7 +168,8 @@
     // 보낸 곳이 '신한 슈퍼SOL'(은행)이어도 내용에 '신한카드'가 있으면 카드로
     const iS = findInstitution(sender), iT = findInstitution(text);
     const i = (iS && iT && CARD_OF[iS.name] === iT.name) ? iT : (iS || iT);
-    const d = direction(full, i);
+    // 들어옴/나감을 못 찾았어도 잔액이 있으면 넘긴다 (앱이 직전 잔액과 비교해서 정함)
+    const d = direction(full, i) || (balance != null ? { dir: null, cancel: false } : null);
     if (!d) return null;
 
     const isCardTx = (i && i.type === CARD) || CARD_WORDS.test(full);
@@ -201,8 +202,19 @@
     return null;
   }
 
+  // 앱 알림처럼 '가맹점명: OOO' 으로 적혀 오면 그 값을 쓴다
+  const LABELED = /(?:가맹점명|가맹점|사용처|이용가맹점|거래처|받는\s*분|보낸\s*분)\s*[:：]\s*([^\n]+)/;
+  // 슈퍼SOL: '60,860원 카카오페이 입출금(6373)' → 금액 다음, 계좌 이름(끝자리) 앞이 상대방
+  const AMT_NAME_ACCT = /\d[\d,]*원\s+([^\s\n]+(?:\s[^\s\n(]+)?)\s+[^\s\n()]+\(\d{3,6}\)/;
   function counterparty(text) {
     const body = stripWeb(text);
+    const lm = LABELED.exec(body);
+    if (lm) {
+      const v = lm[1].replace(/\s*(\.\.\.|…)\s*$/, '').replace(/\s+/g, ' ').trim().slice(0, 30);
+      if (v) return v;
+    }
+    const an = AMT_NAME_ACCT.exec(body);
+    if (an && !/^(입금|출금|이체)$/.test(an[1])) return an[1].trim();
     const pm = PERSON.exec(body);
     if (pm && !isInstitutionName(pm[1]) && !STOP_WORDS.has(pm[1])) return pm[1];
 
@@ -326,7 +338,7 @@
     ['교통', ['택시', '카카오T', '카카오모빌리티', '티머니', '코레일', 'SRT', '주유', '칼텍스', 'SK에너지', 'S-OIL', '에쓰오일', '현대오일', '버스', '지하철', '하이패스', '도로공사', '주차', '쏘카', '타다']],
     ['주거·통신', ['SKT', 'SK텔레콤', 'KT', 'LGU', '유플러스', '관리비', '전기', '가스', '수도', '월세', '인터넷']],
     ['의료', ['병원', '의원', '약국', '치과', '한의원', '내과', '외과', '안과', '피부과']],
-    ['문화·여가', ['CGV', '메가박스', '롯데시네마', '넷플릭스', 'NETFLIX', '유튜브', 'YOUTUBE', '멜론', '스포티파이', '티빙', '웨이브', '디즈니', '야놀자', '여기어때', '인터파크', '교보문고', '예스24', '알라딘', '노래', 'PC방', '헬스', '필라테스']],
+    ['문화·여가', ['CGV', '메가박스', '롯데시네마', '넷플릭스', 'NETFLIX', '유튜브', 'YOUTUBE', '멜론', '스포티파이', '티빙', '웨이브', '디즈니', '야놀자', '여기어때', '인터파크', '교보문고', '예스24', '밀리의서재', '케이티밀리', '리디', '윌라', '알라딘', '노래', 'PC방', '헬스', '필라테스']],
   ];
 
   function guessCategory(cp, kind, institution) {

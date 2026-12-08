@@ -149,3 +149,22 @@ test('하나카드·현대카드 문자, 잘린 가맹점 이름', () => {
   const k = p('[Web발신]\n신한카드(0099)승인 박*준 29,000원(일시불)12/08 22:10 주식회사 카 누적4,514,352원');
   assert.equal(k.counterparty, '주식회사 카');
 });
+
+test('신한카드 앱 알림 (가맹점명: …)', () => {
+  const r = p('[신한카드(0099)승인] 박*준\n- 승인금액: 11,900원(일시불)\n- 승인일시: 12/08 10:06\n- 가맹점명: 주식회사 케이티밀리 ...', '신한카드');
+  assert.equal(r.amount, 11900); assert.equal(r.institution, '신한카드'); assert.equal(r.counterparty, '주식회사 케이티밀리');
+  assert.equal(C.guessCategory(r.counterparty, 'EXPENSE'), '문화·여가');
+  const t = p('[신한카드(0099)승인] 박*준\n- 승인금액: 470,000원( 3개월)\n- 승인일시: 12/07 11:15\n- 가맹점명: 연세고운미소치과의원', '신한카드');
+  assert.equal(t.amount, 470000); assert.equal(C.guessCategory(t.counterparty, 'EXPENSE'), '의료');
+  assert.equal(C.parse('[신한카드]박*준님, 정보변경이 정상처리되었습니다. [신한카드 1544-7000]', '신한카드'), null);
+});
+
+test('슈퍼SOL 입출금 알림 (제목 있을 때/없을 때)', () => {
+  const o = p('출금\n60,860원 카카오페이 입출금(6373)\n12.08 09:14 잔액  1,015,205원', '신한 슈퍼SOL');
+  assert.equal(o.direction, 'OUT'); assert.equal(o.counterparty, '카카오페이'); assert.equal(o.balance, 1015205);
+  assert.equal(o.institution, '신한은행'); assert.equal(o.accountHint, '6373');
+  const i = p('입금\n207,000원 박병준 입출금(6373)\n12.07 21:01 잔액  1,076,065원', '신한 슈퍼SOL');
+  assert.equal(i.direction, 'IN'); assert.equal(i.counterparty, '박병준');
+  const n = p('60,860원 카카오페이 입출금(6373)\n12.08 09:14 잔액  1,015,205원', '신한 슈퍼SOL');
+  assert.equal(n.direction, null); assert.equal(n.balance, 1015205);
+});
