@@ -196,3 +196,10 @@ test('apps-script.txt 는 apps-script.gs 와 같다 (컴퓨터에서 브라우�
   const fs = require('fs'), path = require('path');
   assert.equal(fs.readFileSync(path.join(__dirname, 'apps-script.txt'), 'utf8'), fs.readFileSync(path.join(__dirname, 'apps-script.gs'), 'utf8'));
 });
+
+test('현대카드 앱 알림 (실제 형식), 애플페이 지갑 알림은 무시', () => {
+  const r = p('박병준 님, 현대 M 승인\n7,600원 일시불, 12/9 11:01\n씨유CU봉선무등점\n누적643,656원', '현대카드');
+  assert.equal(r.amount, 7600); assert.equal(r.institution, '현대카드'); assert.equal(r.instType, 'CARD');
+  assert.equal(r.counterparty, '씨유CU봉선무등점'); assert.equal(C.guessCategory(r.counterparty, 'EXPENSE'), '편의점');
+  assert.equal(C.parse('씨유CU봉선무등점, 광주광역시\n₩7,600', '현대카드'), null);
+});
