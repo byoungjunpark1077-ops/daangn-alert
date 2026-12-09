@@ -193,7 +193,7 @@
   const rateOf = inst => RATE_KEY[inst] ? rateVal(RATE_KEY[inst]) : 0;
   function applyDiscount(p) {
     const r = rateOf(p.institution);
-    if (!r || p.instType !== 'PAY') return p;
+    if (!r || p.instType !== 'PAY' || (p.direction === 'IN' && !p.isCancel)) return p;
     const paid = Math.round(p.amount * (100 - r) / 100);
     return Object.assign({}, p, { amount: paid, face: p.amount,
       discountMemo: `상품권 ${won(p.amount)} · 할인 ${r}% 반영` });
@@ -585,7 +585,7 @@
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.20';
+  const APP_VERSION = '1.21';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -643,10 +643,11 @@
         <div class="foot">카드 탭과 카드 알림의 누적은 매달 이 날부터 다음 달 전날까지예요. (예: 8 → 8일 ~ 다음 달 7일)</div>`;
       case 'onnuri': return `<div class="group pad"><div class="row2"><span>온누리상품권</span>
           <span><input id="onnuriRate" type="number" inputmode="decimal" min="0" max="50" step="0.5" value="${rateVal('onnuriRate')}" class="num"> %</span></div>
-          <div class="row2"><span>광주상생카드</span>
+          <div class="row2"><span>광주상생카드 (선불)</span>
           <span><input id="sangsaengRate" type="number" inputmode="decimal" min="0" max="50" step="0.5" value="${rateVal('sangsaengRate')}" class="num"> %</span></div></div>
         <div class="foot">여기로 결제한 돈은 이 비율만큼 깎아서 실제로 낸 돈으로 넣어요. (예: 7 → 1만 원 결제는 9,300원)
-          충전할 때 통장에서 나간 돈은 지출이 아니라 이체로 넣어요. 할인이 없으면 0으로 두세요.</div>`;
+          충전할 때 통장에서 나간 돈은 지출이 아니라 이체로 넣어요. 할인이 없으면 0으로 두세요.
+          상생 체크카드는 쓴 돈 그대로 넣고, 나중에 들어오는 캐시백은 수입(환급·이자)으로 넣어요.</div>`;
       case 'cats': return catPage();
       case 'push': return `<div class="group pad"><div class="row2"><span>카드 결제 알림</span><b class="${st.push ? 'ok' : ''}">${st.push ? '켜짐' : '꺼짐'}</b></div>
           ${st.push ? '<button class="btn" id="testPush">시험 알림 보내기</button><button class="btn line" id="pushOff">알림 끄기</button>'

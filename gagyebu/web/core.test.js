@@ -241,3 +241,13 @@ test('광주상생카드: 결제는 상생카드(페이), 통장 충전 출금�
   r = C.parse(bank, '광주은행');
   assert.equal(r.institution, '광주은행'); assert.equal(r.direction, 'OUT'); assert.ok(C.isTopUp(r, bank));
 });
+
+test('광주상생 체크카드는 카드, 캐시백은 통장 수입', () => {
+  let r = C.parse('[광주은행] 상생체크 승인 15,000원 12/09 13:00 충장로카페', '광주은행');
+  assert.equal(r.institution, '광주상생체크카드'); assert.equal(r.instType, 'CARD'); assert.equal(r.direction, 'OUT');
+  r = C.parse('[광주은행] 입금 1,500원 상생카드캐시백 잔액 901,500원', '광주은행');
+  assert.equal(r.institution, '광주은행'); assert.equal(r.direction, 'IN');
+  assert.equal(C.guessCategory(r.counterparty, 'INCOME'), '환급·이자');
+  r = C.parse('[광주은행] 광주상생카드 캐시백 1,500원 지급', '광주은행');
+  assert.equal(r.instType, 'BANK'); assert.equal(r.direction, 'IN');
+});

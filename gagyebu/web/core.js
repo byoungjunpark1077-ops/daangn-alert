@@ -43,6 +43,7 @@
     inst('부산은행', BANK, 'BNK부산'),
     inst('경남은행', BANK, 'BNK경남'),
     inst('iM뱅크', BANK, '대구은행', 'DGB'),
+    inst('광주상생체크카드', CARD, '상생체크'),
     inst('광주상생카드', PAY, '광주상생', '상생카드'),
     inst('광주은행', BANK),
     inst('전북은행', BANK),
@@ -172,8 +173,11 @@
     let i = (iS && iT && CARD_OF[iS.name] === iT.name) ? iT : (iS || iT);
     // '[광주은행] 광주상생카드 승인…'처럼 은행 이름이 같이 와도 상생카드로 본다
     // (통장 입출금 알림에 '상생카드충전'이라고만 적힌 건 통장 쪽이라 그대로 둔다)
-    const SS = /상생카드|광주상생/;
-    if (SS.test(sender) || (SS.test(text) && !/입금|출금/.test(text.replace(/입출금/g, '')))) i = BY_NAME['광주상생카드'];
+    // 체크카드는 통장에서 바로 나가고(캐시백은 나중에 통장으로), 선불카드는 미리 넣어 둔 돈에서 나간다
+    // 캐시백 알림은 통장으로 들어오는 돈이라 은행 쪽으로 둔다
+    const SS = /상생카드|광주상생|상생체크/;
+    if ((SS.test(sender) || (SS.test(text) && !/입금|출금/.test(text.replace(/입출금/g, '')))) && !/캐시백/.test(text))
+      i = BY_NAME[/체크/.test(sender + ' ' + text) ? '광주상생체크카드' : '광주상생카드'];
     // 들어옴/나감을 못 찾았어도 잔액이 있으면 넘긴다 (앱이 직전 잔액과 비교해서 정함)
     const d = direction(full, i, balance != null) || (balance != null ? { dir: null, cancel: false } : null);
     if (!d) return null;
@@ -188,7 +192,7 @@
 
     const r = {
       amount, direction: d.dir, institution: name, instType: type,
-      counterparty: counterparty(text), balance, accountHint: hint, isCancel: d.cancel,
+      counterparty: counterparty(text) || (d.dir === IN && /캐시백/.test(text) ? '캐시백' : ''), balance, accountHint: hint, isCancel: d.cancel,
     };
     if (foreign) r.foreign = foreign;
     if (d.hint) r.dirHint = d.hint;

@@ -1,5 +1,5 @@
 // 오프라인에서도 열리도록 앱 파일을 캐시 (네트워크 우선, 실패하면 캐시)
-const CACHE = 'gagyebu-v20';
+const CACHE = 'gagyebu-v21';
 const CONFIG = 'gagyebu-config'; // 알림 계산용 설정 (앱이 써 둠)
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'apps-script.gs', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png'];
 
