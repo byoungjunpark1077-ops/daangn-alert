@@ -203,3 +203,10 @@ test('현대카드 앱 알림 (실제 형식), 애플페이 지갑 알림은 무
   assert.equal(r.counterparty, '씨유CU봉선무등점'); assert.equal(C.guessCategory(r.counterparty, 'EXPENSE'), '편의점');
   assert.equal(C.parse('씨유CU봉선무등점, 광주광역시\n₩7,600', '현대카드'), null);
 });
+
+test('선물 카테고리 (카카오 선물하기)', () => {
+  assert.ok(C.EXPENSE_CATS.includes('선물'));
+  assert.equal(C.guessCategory('주식회사 카', 'EXPENSE'), '선물');
+  assert.equal(C.guessCategory('카카오선물하기', 'EXPENSE'), '선물');
+  assert.equal(C.guessCategory('주식회사 카페베네', 'EXPENSE'), '카페');
+});

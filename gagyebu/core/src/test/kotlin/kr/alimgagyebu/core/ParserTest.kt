@@ -188,4 +188,10 @@ class ParserTest {
         assertEquals("EUR", e.foreignCur)
         assertEquals("LAVOROREED", e.counterparty)
     }
+
+    @Test fun giftCategory() {
+        assertEquals("선물", Categories.guess("주식회사 카", Kind.EXPENSE))
+        assertEquals("선물", Categories.guess("카카오선물하기", Kind.EXPENSE))
+        assertEquals("카페", Categories.guess("주식회사 카페베네", Kind.EXPENSE))
+    }
 }

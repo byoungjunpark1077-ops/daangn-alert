@@ -339,9 +339,12 @@
 
   // ---------- 카테고리 ----------
 
-  const EXPENSE_CATS = ['식비', '카페', '편의점', '마트·쇼핑', '교통', '주거·통신', '의료', '문화·여가', '송금', '기타'];
+  const EXPENSE_CATS = ['식비', '카페', '편의점', '마트·쇼핑', '선물', '교통', '주거·통신', '의료', '문화·여가', '송금', '기타'];
   const INCOME_CATS = ['급여', '용돈·송금', '환급·이자', '기타'];
+  // 카드사가 잘라 보내는 이름은 통째로 같을 때만 (예: 카카오 선물하기 → '주식회사 카')
+  const EXACT = { '주식회사카': '선물', '(주)카': '선물', '주식회사카카오선물하기': '선물' };
   const RULES = [
+    ['선물', ['카카오선물', '카카오 선물', '선물하기', '기프티콘', '기프티쇼']],
     // 이름이 겹치는 곳 먼저 (GS칼텍스·GS샵은 편의점이 아님)
     ['교통', ['GS칼텍스', '지에스칼텍스', 'GS 칼텍스']],
     ['마트·쇼핑', ['GS더프레시', '지에스더프레시', 'GS수퍼', '지에스수퍼', 'GS샵', 'GSSHOP', '지에스샵', '지에스홈쇼핑', 'GS홈쇼핑']],
@@ -364,6 +367,8 @@
       if (/^[가-힣]{2,4}$/.test(c)) return '용돈·송금';
       return '기타';
     }
+    const ex = EXACT[c.replace(/\s+/g, '')];
+    if (ex) return ex;
     const lc = c.toLowerCase();
     for (const [cat, keys] of RULES) if (keys.some(k => lc.includes(k.toLowerCase()))) return cat;
     const i = BY_NAME[institution];

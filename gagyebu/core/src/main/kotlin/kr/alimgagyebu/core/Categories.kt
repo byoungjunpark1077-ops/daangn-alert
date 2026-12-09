@@ -1,11 +1,14 @@
 package kr.alimgagyebu.core
 
 object Categories {
-    val expense = listOf("식비", "카페", "편의점", "마트·쇼핑", "교통", "주거·통신", "의료", "문화·여가", "송금", "기타")
+    val expense = listOf("식비", "카페", "편의점", "마트·쇼핑", "선물", "교통", "주거·통신", "의료", "문화·여가", "송금", "기타")
     val income = listOf("급여", "용돈·송금", "환급·이자", "기타")
     const val TRANSFER = "이체"
 
+    private val exact = mapOf("주식회사카" to "선물", "(주)카" to "선물", "주식회사카카오선물하기" to "선물")
+
     private val rules: List<Pair<String, List<String>>> = listOf(
+        "선물" to listOf("카카오선물", "카카오 선물", "선물하기", "기프티콘", "기프티쇼"),
         // 이름이 겹치는 곳 먼저 (GS칼텍스·GS샵은 편의점이 아님)
         "교통" to listOf("GS칼텍스", "지에스칼텍스", "GS 칼텍스"),
         "마트·쇼핑" to listOf("GS더프레시", "지에스더프레시", "GS수퍼", "지에스수퍼", "GS샵", "GSSHOP", "지에스샵", "지에스홈쇼핑", "GS홈쇼핑"),
@@ -30,6 +33,7 @@ object Categories {
                 else -> "기타"
             }
         }
+        exact[c.replace(Regex("\\s+"), "")]?.let { return it }
         for ((cat, keys) in rules) {
             if (keys.any { c.contains(it, ignoreCase = true) }) return cat
         }

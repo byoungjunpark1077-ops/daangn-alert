@@ -200,6 +200,7 @@ fun emojiFor(e: Entry): String = when {
         "의료" -> "💊"
         "문화·여가" -> "🎬"
         "송금" -> "💸"
+        "선물" -> "🎁"
         else -> "🧾"
     }
 }

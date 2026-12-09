@@ -57,6 +57,15 @@
     }
     return n;
   }
+  // 카드사가 잘라 보낸 이름 중 알아낸 것 (사용자가 따로 고친 이름이 있으면 그게 먼저)
+  const KNOWN_NAMES = { '주식회사카': '카카오선물하기' };
+  const GIFT_RAW = /주식회사\s*카(?![가-힣A-Za-z0-9])/;
+  for (const x of S.entries) {
+    if (x.manual || !x.raw || !GIFT_RAW.test(x.raw)) continue;
+    if (!['주식회사', '주식회사카'].includes(norm(x.counterparty))) continue;
+    x.counterparty = (S.nameMemo && S.nameMemo['주식회사카']) || '카카오선물하기';
+    if (!x.catSet && x.kind === 'EXPENSE') x.category = guess(x.counterparty, x.kind, x.institution);
+  }
   // 규칙이 늘어났을 수 있으니, 직접 고치지 않은 '기타' 내역은 다시 분류한다.
   for (const x of S.entries) {
     if (x.category === '기타' && !x.catSet && x.kind !== 'TRANSFER') x.category = guess(x.counterparty, x.kind, x.institution);
@@ -239,7 +248,7 @@
   }
 
   function makeEntry(p, time, raw, kind) {
-    const nm = p.counterparty && S.nameMemo && S.nameMemo[norm(p.counterparty)];
+    const nm = p.counterparty && ((S.nameMemo && S.nameMemo[norm(p.counterparty)]) || KNOWN_NAMES[norm(p.counterparty)]);
     if (nm) p = Object.assign({}, p, { counterparty: nm });
     return {
       id: S.nextId++, time, amount: p.amount, direction: p.direction, institution: p.institution,
@@ -345,7 +354,7 @@
     if (e.kind === 'TRANSFER') return '🔁';
     if (e.kind === 'INCOME') return '💰';
     return { '식비': '🍚', '카페': '☕', '편의점': '🏪', '마트·쇼핑': '🛒', '교통': '🚕', '주거·통신': '🏠',
-      '의료': '💊', '문화·여가': '🎬', '송금': '💸' }[e.category] || '🧾';
+      '의료': '💊', '문화·여가': '🎬', '송금': '💸', '선물': '🎁' }[e.category] || '🧾';
   }
 
   function render() {
