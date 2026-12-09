@@ -31,9 +31,13 @@
     if (f.length >= 2 && f !== norm(cp) && !GENERIC.has(f)) keys.push(kind + ':' + f);
     return keys;
   }
+  // 내가 만든 카테고리: [{ kind, name, emoji, keys: ['리드', …] }]
+  const myCats = kind => (S.settings.cats || []).filter(c => !kind || c.kind === kind);
   function guess(cp, kind, inst) {
     if (kind !== 'TRANSFER' && cp) {
       for (const k of memoKeys(cp, kind)) if (S.catMemo[k]) return S.catMemo[k];
+      const lc = cp.toLowerCase();
+      for (const c of myCats(kind)) if ((c.keys || []).some(k => k && lc.includes(k.toLowerCase()))) return c.name;
     }
     return C.guessCategory(cp, kind, inst);
   }
@@ -350,11 +354,16 @@
     return S.entries.filter(e => e.time >= start && e.time < end);
   }
 
+  const BASE_EMOJI = { '식비': '🍚', '카페': '☕', '편의점': '🏪', '마트·쇼핑': '🛒', '교통': '🚕', '주거·통신': '🏠',
+    '의료': '💊', '문화·여가': '🎬', '송금': '💸', '선물': '🎁', '리드·악기': '🎷', '기타': '🧾',
+    '급여': '💰', '용돈·송금': '💌', '환급·이자': '🏦' };
+  const catEmoji = name => { const c = myCats().find(x => x.name === name); return (c && c.emoji) || BASE_EMOJI[name] || '🏷️'; };
   function emoji(e) {
     if (e.kind === 'TRANSFER') return '🔁';
+    const mine = myCats().find(x => x.name === e.category);
+    if (mine) return mine.emoji || '🏷️';
     if (e.kind === 'INCOME') return '💰';
-    return { '식비': '🍚', '카페': '☕', '편의점': '🏪', '마트·쇼핑': '🛒', '교통': '🚕', '주거·통신': '🏠',
-      '의료': '💊', '문화·여가': '🎬', '송금': '💸', '선물': '🎁', '리드·악기': '🎷' }[e.category] || '🧾';
+    return BASE_EMOJI[e.category] || '🧾';
   }
 
   function render() {
@@ -568,89 +577,158 @@
     return `<div class="copybox"><input id="${id}" readonly value="${esc(value)}"><button data-copy="${id}">복사</button></div>`;
   }
 
+  // ---------- 설정 (목록 → 하위 화면) ----------
+  let setSub = null;     // 열려 있는 하위 화면
+  let catKind = 'EXPENSE';
+  const APP_VERSION = '1.18';
+
+  function row(sub, icon, color, label, value) {
+    return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
+      <span class="lbl">${label}</span>${value != null ? `<span class="val">${esc(String(value))}</span>` : ''}<span class="chev">›</span></button>`;
+  }
+  const group = (title, rows) => `${title ? `<div class="gtitle">${title}</div>` : ''}<div class="group">${rows.join('')}</div>`;
+
+  const SUBS = {
+    name: '내 이름', cycle: '카드 결제기간', cats: '카테고리', onnuri: '온누리상품권 할인율',
+    push: '카드 결제 알림', sheet: '구글 시트 연결', shortcut: '단축어 자동화 만들기', home: '홈 화면에 추가',
+    sample: '문자 붙여넣기 · 인식 시험', backup: '백업 · 내보내기', logs: '최근 받은 알림',
+  };
+
   function renderSettings() {
     const st = S.settings;
-    const fmt = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    if (setSub && SUBS[setSub]) {
+      $('#tab-settings').innerHTML = `<div class="subbar"><button class="back" data-back>‹ 설정</button></div>
+        <h2 class="subtitle">${SUBS[setSub]}</h2>${subPage(setSub)}`;
+      return;
+    }
+    const unknown = S.logs.filter(l => l.result === '인식 안 됨').length;
     $('#tab-settings').innerHTML = `
-      <div class="card"><h3>내 이름</h3>
-        <div class="sub">카카오페이 → 내 은행처럼 내 계좌끼리 옮긴 돈을 이체로 처리하는 데 써요.
-        은행 입금 문자에 보낸 사람이 내 이름이면 수입이 아니라 이체로 넣습니다.</div>
-        <input id="myName" placeholder="예: 홍길동" value="${esc(st.myName)}" style="margin-top:8px"></div>
+      <h2 class="bigtitle">설정</h2>
+      <button class="group hero" data-sub="sheet"><span class="ic big" style="background:var(--green)">📒</span>
+        <span class="lbl"><b>알림가계부</b><span class="s">${st.url ? '구글 시트 연결됨' : '구글 시트 연결이 필요해요'}${st.push ? ' · 카드 알림 켜짐' : ''}</span></span>
+        <span class="chev">›</span></button>
+      ${group('기본', [
+        row('name', '👤', '#5B8DEF', '내 이름', st.myName || '없음'),
+        row('cycle', '📅', '#E5534B', '카드 결제기간', `매달 ${cycleDay()}일부터`),
+        row('cats', '🏷️', '#F2A33A', '카테고리', `${catNames('EXPENSE').length + catNames('INCOME').length}개`),
+        row('onnuri', '🎟️', '#E8743B', '온누리상품권 할인율', `${st.onnuriRate ?? 10}%`),
+      ])}
+      ${group('알림 · 연결', [
+        row('push', '🔔', '#E5534B', '카드 결제 알림', st.push ? '켜짐' : '꺼짐'),
+        row('sheet', '📄', '#34A853', '구글 시트 연결', st.url ? '연결됨' : '안 됨'),
+        row('shortcut', '⚡', '#7A5AF8', '단축어 자동화 만들기'),
+        row('home', '📱', '#8A8F98', '홈 화면에 추가'),
+      ])}
+      ${group('데이터', [
+        row('logs', '📨', '#5B8DEF', '최근 받은 알림', unknown ? `인식 안 됨 ${unknown}` : `${S.logs.length}개`),
+        row('sample', '🧪', '#2FB5A3', '문자 붙여넣기 · 인식 시험'),
+        row('backup', '💾', '#8A8F98', '백업 · 내보내기'),
+      ])}
+      ${group('정보', [`<div class="srow static"><span class="ic" style="background:#8A8F98">ℹ️</span><span class="lbl">버전</span><span class="val">${APP_VERSION}</span></div>`])}`;
+  }
 
-      <div class="card"><h3>카드 결제 알림 ${st.push ? '<span class="ok">✓ 켜짐</span>' : ''}</h3>
-        <div class="sub">카드를 쓰면 이 앱에서 "💳 신한카드 15,100원 · GS25 / 이번 결제기간 누적 120,600원" 알림이 와요.
-        홈 화면에 추가한 가계부 앱에서 켜야 해요.</div>
-        <div class="sub" style="margin-top:6px"><b>처음 한 번:</b> 구글 시트 코드를 새 버전으로 바꿔 주세요 —
-          아래 1번의 <b>코드 복사</b> → script.google.com 의 내 프로젝트에 전부 바꿔 붙여넣고 저장 →
-          맨 위 함수 목록에서 <b>setup</b> 을 고르고 <b>▶ 실행</b> → 권한 허용 →
-          <b>배포 → 배포 관리 → ✏️ → 버전: 새 버전 → 배포</b> (주소는 그대로예요).</div>
-        ${st.push ? '<button class="btn" id="testPush">시험 알림 보내기</button><button class="btn line" id="pushOff">알림 끄기</button>'
-          : '<button class="btn" id="pushOn">알림 켜기</button>'}</div>
-
-      <div class="card"><h3>온누리상품권 할인율</h3>
-        <div class="sub">온누리로 결제한 돈은 이 비율만큼 깎아서 실제로 낸 돈으로 넣어요. (예: 10 → 1만 원 결제는 9천 원)
-        충전할 때 통장 출금 알림과 온누리 충전 알림이 둘 다 오면 저절로 맞춰져요.</div>
-        <input id="onnuriRate" type="number" inputmode="decimal" min="0" max="50" step="0.5" value="${esc(String(st.onnuriRate ?? 10))}" style="margin-top:8px"></div>
-
-      <div class="card"><h3>카드 결제기간 시작일</h3>
-        <div class="sub">카드 탭은 매달 이 날부터 다음 달 전날까지 쓴 돈을 보여 줘요. (예: 8 → 8일 ~ 다음 달 7일)</div>
-        <input id="cycleDay" type="number" inputmode="numeric" min="1" max="28" value="${cycleDay()}" style="margin-top:8px"></div>
-
-      <div class="card"><h3>1. 구글 시트 만들기 ${st.url ? '<span class="ok">✓ 연결됨</span>' : ''}</h3>
-        <ol class="steps">
-          <li>아래 <b>코드 복사</b>를 누릅니다.</li>
-          <li>크롬이나 사파리에서 <b>script.google.com</b> 을 열고 구글 로그인 →
-              (휴대폰이면 크롬 ⋯ 또는 사파리 가가 → <b>데스크톱 사이트 요청</b>) → <b>새 프로젝트</b>.</li>
-          <li>원래 있던 코드를 지우고 붙여넣은 뒤 저장(💾)합니다.</li>
-          <li>오른쪽 위 <b>배포 → 새 배포</b> → 톱니바퀴에서 <b>웹 앱</b> 선택 →
-              실행 계정 <b>나</b>, 액세스 권한 <b>모든 사용자</b> → 배포.
-              (권한 확인 창이 뜨면 내 계정 선택 → 고급 → 이동 → 허용)</li>
-          <li>나온 <b>웹 앱 URL</b>(https://script.google.com/macros/s/…/exec)을 복사해 아래에 붙여넣고 <b>연결 확인</b>.
-              문자를 모아 둘 시트 '알림가계부 문자함'은 구글 드라이브에 자동으로 생깁니다.</li>
-        </ol>
-        <button class="btn line" id="copyScript">코드 복사</button>
-        <div class="sub" style="margin-top:6px">코드 안에 이 기기만 아는 비밀 토큰이 들어 있어서, 주소를 알아도 남이 읽거나 쓸 수 없어요.</div>
-        <input id="url" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(st.url)}" style="margin-top:10px">
-        <button class="btn" id="testUrl">연결 확인</button></div>
-
-      <div class="card"><h3>2. 아이폰 단축어 자동화 만들기</h3>
-        <div class="sub">문자가 오는 순간 조용히 시트로 보내는 자동화입니다. 한 번만 만들면 됩니다.</div>
-        <ol class="steps">
-          <li><b>단축어</b> 앱 → 아래 <b>자동화</b> → <b>+</b> (새로운 자동화)</li>
-          <li><b>메시지</b> 선택 → <b>메시지 내용 포함</b>에 <code>신한</code>처럼 은행·카드 이름 입력 → <b>즉시 실행</b> 선택 → 다음</li>
-          <li><b>새로운 빈 자동화</b> → 동작 검색에서 <b>URL의 콘텐츠 가져오기</b> 추가</li>
-          <li>URL 자리에 아래 <b>시트 주소</b>를 붙여넣기</li>
-          <li>동작의 <b>›</b> 를 눌러 펼치고 → 방법 <b>POST</b>, 요청 본문 <b>JSON</b></li>
-          <li><b>새로운 필드 추가 → 텍스트</b>: 키 <code>token</code>, 값은 아래 <b>토큰</b> 붙여넣기</li>
-          <li><b>새로운 필드 추가 → 텍스트</b>: 키 <code>text</code>, 값 칸을 누르고 키보드 위에서 <b>단축어 입력</b> 선택</li>
-          <li>완료. 이제 은행·카드 문자가 오면 자동으로 시트에 쌓이고, 이 앱을 열면 들어옵니다.</li>
-        </ol>
-        <div class="sub">시트 주소</div>${copyBox('cUrl', st.url || '(1번을 먼저 하세요)')}
-        <div class="sub">토큰</div>${copyBox('cTok', st.token)}
-        <div class="sub" style="margin-top:6px">은행·카드 <b>앱 알림</b>도 쓸 수 있어요: 자동화 → <b>앱</b>의 알림 수신(<b>앱에서 알림을 수신할 때</b>) → 은행·카드 앱 고르기 →
-          위와 같은 동작에 필드 <code>sender</code>(값: 앱 이름, 예 <code>신한 슈퍼SOL</code>)를 하나 더 넣으면 됩니다.
-          문자와 앱 알림이 둘 다 와도 한 건으로 합쳐져요.</div></div>
-
-      <div class="card"><h3>3. 홈 화면에 추가</h3>
-        <div class="sub">사파리 아래 <b>공유(□↑) → 홈 화면에 추가</b>. 홈 화면에서 열어야 데이터가 지워지지 않고 앱처럼 열립니다.</div></div>
-
-      <div class="card"><h3>문자 붙여넣기 / 인식 시험</h3>
-        <div class="sub">은행·카드 문자를 붙여넣으면 어떻게 읽히는지 보고 바로 넣을 수 있어요.</div>
-        <textarea id="sample" placeholder="[Web발신]&#10;신한카드(1234)승인 …" style="margin-top:8px"></textarea>
+  function subPage(k) {
+    const st = S.settings;
+    const fmt = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    switch (k) {
+      case 'name': return `<div class="group pad"><input id="myName" placeholder="예: 홍길동" value="${esc(st.myName)}"></div>
+        <div class="foot">은행 입금 알림에 보낸 사람이 내 이름이면 수입이 아니라 <b>이체</b>(내 계좌끼리 옮긴 돈)로 넣어요.</div>`;
+      case 'cycle': return `<div class="group pad"><div class="row2"><span>매달 시작일</span>
+          <span><input id="cycleDay" type="number" inputmode="numeric" min="1" max="28" value="${cycleDay()}" class="num"> 일</span></div></div>
+        <div class="foot">카드 탭과 카드 알림의 누적은 매달 이 날부터 다음 달 전날까지예요. (예: 8 → 8일 ~ 다음 달 7일)</div>`;
+      case 'onnuri': return `<div class="group pad"><div class="row2"><span>할인율</span>
+          <span><input id="onnuriRate" type="number" inputmode="decimal" min="0" max="50" step="0.5" value="${esc(String(st.onnuriRate ?? 10))}" class="num"> %</span></div></div>
+        <div class="foot">온누리로 결제한 돈은 이 비율만큼 깎아서 실제로 낸 돈으로 넣어요. (예: 10 → 1만 원 결제는 9천 원)
+          충전할 때 통장 출금 알림과 온누리 충전 알림이 둘 다 오면 저절로 맞춰져요.</div>`;
+      case 'cats': return catPage();
+      case 'push': return `<div class="group pad"><div class="row2"><span>카드 결제 알림</span><b class="${st.push ? 'ok' : ''}">${st.push ? '켜짐' : '꺼짐'}</b></div>
+          ${st.push ? '<button class="btn" id="testPush">시험 알림 보내기</button><button class="btn line" id="pushOff">알림 끄기</button>'
+            : '<button class="btn" id="pushOn">알림 켜기</button>'}</div>
+        <div class="foot">카드를 쓰면 "💳 신한카드 15,100원 · GS25 / 이번 결제기간 누적 120,600원" 알림이 와요. 홈 화면에 추가한 앱에서 켜야 해요.</div>
+        <div class="foot">시트 코드를 바꿨다면: script.google.com 에서 <b>setup ▶ 실행</b> → 권한 허용 →
+          <b>배포 → 배포 관리 → ✏️ → 새 버전 → 배포</b> (주소는 그대로).</div>`;
+      case 'sheet': return `<div class="group pad">
+          <input id="url" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(st.url)}">
+          <button class="btn" id="testUrl">연결 확인</button> <button class="btn line" id="copyScript">시트 코드 복사</button></div>
+        <div class="foot">${st.url ? '<span class="ok">✓ 연결됨</span> · ' : ''}시트 코드에는 이 기기만 아는 비밀 토큰이 들어 있어서, 주소를 알아도 남이 읽거나 쓸 수 없어요.</div>
+        <div class="gtitle">처음 만드는 방법</div>
+        <div class="group pad"><ol class="steps">
+          <li><b>시트 코드 복사</b>를 누릅니다.</li>
+          <li><b>script.google.com</b> → 새 프로젝트 (휴대폰이면 <b>데스크톱 사이트 요청</b>, 컴퓨터가 더 쉬워요).</li>
+          <li>원래 코드를 지우고 붙여넣고 저장 → 함수 목록에서 <b>setup ▶ 실행</b> → 권한 허용.</li>
+          <li><b>배포 → 새 배포 → 웹 앱</b>, 실행 계정 <b>나</b>, 액세스 <b>모든 사용자</b> → 배포.</li>
+          <li>나온 웹 앱 URL을 위 칸에 붙여넣고 <b>연결 확인</b>.</li></ol></div>`;
+      case 'shortcut': return `<div class="gtitle">복사해서 쓰는 값</div>
+        <div class="group pad"><div class="sub">시트 주소 (URL 칸)</div>${copyBox('cUrl', st.url || '(구글 시트 연결을 먼저 하세요)')}
+          <div class="sub">토큰 (token 칸)</div>${copyBox('cTok', st.token)}</div>
+        <div class="gtitle">앱 알림 자동화 (은행·카드 앱마다 하나씩)</div>
+        <div class="group pad"><ol class="steps">
+          <li><b>단축어 → 자동화 → +</b> → <b>앱</b> 알림 수신 → 은행·카드 앱 고르기 → 즉시 실행</li>
+          <li>동작 <b>URL</b> → 위 시트 주소 붙여넣기</li>
+          <li>동작 <b>URL 콘텐츠 가져오기</b> → 메소드 <b>POST</b>, 본문 <b>JSON</b></li>
+          <li>필드 <code>token</code> = 토큰, <code>text</code> = <b>단축어 입력</b>(변수), <code>sender</code> = 앱 이름 (예: 신한카드)</li>
+          <li>자동화의 <b>알리기</b>는 끄기</li></ol></div>
+        <div class="foot">문자로 받는 은행·카드는 <b>메시지</b> 자동화에 "내용 포함: 신한"처럼 넣고 같은 동작을 쓰면 돼요 (sender 필드는 없어도 돼요).</div>`;
+      case 'home': return `<div class="group pad"><div class="sub">사파리에서 이 페이지를 열고 아래 <b>공유(□↑) → 홈 화면에 추가</b>.
+        홈 화면 아이콘으로 열어야 데이터가 지워지지 않고, 알림도 받을 수 있어요.</div></div>`;
+      case 'sample': return `<div class="group pad"><textarea id="sample" placeholder="[Web발신]&#10;신한카드(1234)승인 …"></textarea>
         <div id="sampleOut" class="sub"></div></div>
+        <div class="foot">은행·카드 문자나 알림 내용을 붙여넣으면 어떻게 읽히는지 보고 바로 넣을 수 있어요.</div>`;
+      case 'backup': return `<div class="group">
+          <button class="srow" id="csv"><span class="lbl">엑셀(CSV)로 내보내기</span><span class="chev">›</span></button>
+          <button class="srow" id="backup"><span class="lbl">백업 파일 저장</span><span class="chev">›</span></button>
+          <label class="srow"><span class="lbl">백업 불러오기</span><span class="chev">›</span><input type="file" id="restore" accept=".json,application/json" hidden></label></div>
+        <div class="group"><button class="srow danger" id="rebuild"><span class="lbl">시트에서 처음부터 다시 불러오기</span></button></div>
+        <div class="foot">휴대폰을 바꾸거나 데이터가 지워졌을 때, 시트에 쌓인 알림으로 다시 만들어요. 직접 고친 내용은 사라져요.</div>`;
+      case 'logs': return `<div class="foot">'인식 안 됨'이 있으면 그 내용을 알려 주세요. 읽을 수 있게 고칠게요.</div>
+        <div class="group pad">${S.logs.slice(0, 100).map(l => `<div class="log"><div class="h"><span>${fmt(l.time)} ${esc(l.sender || '')}</span>
+          <span class="${l.result === '인식 안 됨' ? 'bad' : 'good'}">${esc(l.result)}</span></div>${esc(l.text).slice(0, 300)}</div>`).join('') || '<div class="sub">아직 없어요.</div>'}</div>`;
+    }
+    return '';
+  }
 
-      <div class="card"><h3>백업·내보내기</h3>
-        <button class="btn line" id="csv">엑셀(CSV)로 내보내기</button>
-        <button class="btn line" id="backup">백업 파일 저장</button>
-        <label class="btn line">백업 불러오기<input type="file" id="restore" accept=".json,application/json" hidden></label>
-        <div class="sub" style="margin-top:8px">휴대폰을 바꾸거나 데이터가 지워졌다면, 시트의 문자로 처음부터 다시 만들 수 있어요 (직접 고친 내용은 사라짐).</div>
-        <button class="btn danger" id="rebuild">시트에서 처음부터 다시 불러오기</button></div>
+  function catPage() {
+    const mine = myCats(catKind);
+    const base = (catKind === 'INCOME' ? C.INCOME_CATS : C.EXPENSE_CATS);
+    return `<div class="seg"><button data-catkind="EXPENSE" class="${catKind === 'EXPENSE' ? 'on' : ''}">지출</button>
+        <button data-catkind="INCOME" class="${catKind === 'INCOME' ? 'on' : ''}">수입</button></div>
+      <div class="gtitle">내가 만든 카테고리</div>
+      <div class="group">${mine.map(c => `<div class="srow static"><span class="ic plain">${esc(c.emoji || '🏷️')}</span>
+          <span class="lbl">${esc(c.name)}${(c.keys || []).length ? `<span class="s">자동: ${esc(c.keys.join(', '))}</span>` : ''}</span>
+          <button class="del" data-catdel="${esc(c.name)}">삭제</button></div>`).join('') || '<div class="srow static"><span class="lbl sub">아직 없어요</span></div>'}</div>
+      <div class="gtitle">새 카테고리</div>
+      <div class="group pad">
+        <div class="row2" style="gap:8px"><input id="catEmoji" placeholder="🎷" maxlength="4" style="width:64px;text-align:center">
+          <input id="catName" placeholder="이름 (예: 레슨비)" maxlength="12"></div>
+        <input id="catKeys" placeholder="자동 분류할 가게 이름 (쉼표로 여러 개)" style="margin-top:8px">
+        <button class="btn" id="catAdd">추가</button></div>
+      <div class="foot">가게 이름에 그 글자가 들어가면 자동으로 이 카테고리로 들어가요. 비워 두면, 내역을 눌러 한 번 고친 가게부터 기억해요.</div>
+      <div class="gtitle">기본 카테고리</div>
+      <div class="group">${base.map(n => `<div class="srow static"><span class="ic plain">${catEmoji(n)}</span><span class="lbl">${esc(n)}</span></div>`).join('')}</div>`;
+  }
 
-      <div class="card"><h3>최근 받은 문자</h3>
-        <div class="sub">'인식 안 됨'이 있으면 그 문자 형식을 알려주세요. 고쳐 넣을게요.</div>
-        ${S.logs.slice(0, 100).map(l => `<div class="log"><div class="h"><span>${fmt(l.time)} ${esc(l.sender || '')}</span>
-          <span class="${l.result === '인식 안 됨' ? 'bad' : 'good'}">${esc(l.result)}</span></div>${esc(l.text).slice(0, 300)}</div>`).join('') || '<div class="sub">아직 없어요.</div>'}
-      </div>`;
+  function addCategory() {
+    const name = $('#catName').value.trim().slice(0, 12);
+    if (!name) { toast('이름을 넣어 주세요'); return; }
+    if (catNames(catKind).includes(name) || name === '이체') { toast('이미 있는 이름이에요'); return; }
+    const emo = $('#catEmoji').value.trim() || '🏷️';
+    const keys = $('#catKeys').value.split(/[,，]/).map(x => x.trim()).filter(Boolean);
+    S.settings.cats = [...(S.settings.cats || []), { kind: catKind, name, emoji: emo, keys }];
+    let n = 0;
+    if (keys.length) for (const x of S.entries) {
+      if (x.catSet || x.kind !== catKind || x.category !== '기타') continue;
+      const c = guess(x.counterparty, x.kind, x.institution);
+      if (c !== x.category) { x.category = c; n++; }
+    }
+    save(); render(); toast(`'${name}' 카테고리를 만들었어요` + (n ? ` · ${n}건 옮김` : ''));
+  }
+  function deleteCategory(name) {
+    const used = S.entries.filter(x => x.category === name).length;
+    if (!confirm(`'${name}' 카테고리를 지울까요?` + (used ? ` 이 카테고리의 내역 ${used}건은 '기타'로 바뀌어요.` : ''))) return;
+    S.settings.cats = (S.settings.cats || []).filter(c => !(c.name === name && c.kind === catKind));
+    for (const x of S.entries) if (x.category === name) x.category = '기타';
+    for (const k of Object.keys(S.catMemo)) if (S.catMemo[k] === name) delete S.catMemo[k];
+    save(); render();
   }
 
   // ---------- 대화상자 ----------
@@ -658,7 +736,11 @@
     return `<div class="chips" data-name="${name}">${options.map(o =>
       `<button type="button" class="chip ${o.value === selected ? 'on' : ''}" data-value="${esc(o.value)}">${esc(o.label)}</button>`).join('')}</div>`;
   }
-  const catOptions = kind => (kind === 'INCOME' ? C.INCOME_CATS : C.EXPENSE_CATS).map(c => ({ value: c, label: c }));
+  function catNames(kind) {
+    const base = (kind === 'INCOME' ? C.INCOME_CATS : C.EXPENSE_CATS).filter(c => c !== '기타');
+    return [...base, ...myCats(kind === 'INCOME' ? 'INCOME' : 'EXPENSE').map(c => c.name), '기타'];
+  }
+  const catOptions = kind => catNames(kind).map(c => ({ value: c, label: c }));
   const kindOptions = withTransfer => ['EXPENSE', 'INCOME', 'TRANSFER'].filter(k => withTransfer || k !== 'TRANSFER')
     .map(k => ({ value: k, label: KIND_LABEL[k] }));
 
@@ -798,15 +880,24 @@
   document.addEventListener('click', async ev => {
     const t = ev.target;
     const tabBtn = t.closest('#tabs button');
-    if (tabBtn) { tab = tabBtn.dataset.tab; render(); window.scrollTo(0, 0); return; }
+    if (tabBtn) { tab = tabBtn.dataset.tab; setSub = null; render(); window.scrollTo(0, 0); return; }
+    const subBtn = t.closest('[data-sub]');
+    if (subBtn) { setSub = subBtn.dataset.sub; render(); window.scrollTo(0, 0); return; }
+    if (t.closest('[data-back]')) { setSub = null; render(); window.scrollTo(0, 0); return; }
+    const ck = t.closest('[data-catkind]');
+    if (ck) { catKind = ck.dataset.catkind; render(); return; }
+    const cd = t.closest('[data-catdel]');
+    if (cd) { deleteCategory(cd.dataset.catdel); return; }
     const go = t.closest('[data-go]');
-    if (go) { tab = go.dataset.go; render(); return; }
+    if (go) { tab = go.dataset.go; setSub = go.dataset.go === 'settings' ? 'sheet' : null; render(); return; }
     const item = t.closest('.item');
     if (item) { const e = get(Number(item.dataset.id)); if (e) editDialog(e); return; }
     const cp = t.closest('[data-copy]');
     if (cp) { copyText($('#' + cp.dataset.copy).value); return; }
 
-    switch (t.id) {
+    const idEl = t.closest('#csv, #backup, #rebuild');
+    switch (idEl ? idEl.id : t.id) {
+      case 'catAdd': addCategory(); break;
       case 'prevMonth': if (tab === 'card') cycle = shift(cycle, -1); else month = shift(month, -1); render(); break;
       case 'nextMonth': if (tab === 'card') cycle = shift(cycle, 1); else month = shift(month, 1); render(); break;
       case 'syncBtn': sync({ loud: true }); break;
