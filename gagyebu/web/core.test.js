@@ -210,3 +210,9 @@ test('선물 카테고리 (카카오 선물하기)', () => {
   assert.equal(C.guessCategory('카카오선물하기', 'EXPENSE'), '선물');
   assert.equal(C.guessCategory('주식회사 카페베네', 'EXPENSE'), '카페');
 });
+
+test('리드·악기 카테고리', () => {
+  assert.ok(C.EXPENSE_CATS.includes('리드·악기'));
+  for (const cp of ['LAVOROREED', 'Vandoren', '반도렌 리드', '낙원상가 OO악기', 'D\'Addario Woodwinds']) assert.equal(C.guessCategory(cp, 'EXPENSE'), '리드·악기', cp);
+  assert.equal(C.guessCategory('스타벅스', 'EXPENSE'), '카페');
+});
