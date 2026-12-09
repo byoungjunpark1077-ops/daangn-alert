@@ -3,6 +3,12 @@
   'use strict';
   const C = window.GagyebuCore;
   const KEY = 'gagyebu.v1';
+  // 상품권·지역화폐 할인율 (save()가 시작할 때도 쓰므로 맨 위에 둔다)
+  const RATE_KEY = { '온누리상품권': 'onnuriRate', '광주상생카드': 'sangsaengRate' };
+  const RATE_DEFAULT = { onnuriRate: 10, sangsaengRate: 7 };
+  const DISCOUNTED = new Set(Object.keys(RATE_KEY));
+  const rateVal = k => { const v = S.settings[k]; return Math.min(50, Math.max(0, Number(v == null ? RATE_DEFAULT[k] : v) || 0)); };
+  const rateOf = inst => RATE_KEY[inst] ? rateVal(RATE_KEY[inst]) : 0;
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const won = n => Number(n).toLocaleString('ko-KR') + '원';
@@ -186,11 +192,6 @@
   }
 
   // 상품권 할인: 9만 원 내고 10만 원어치 충전 → 상품권으로 쓴 돈은 실제로 90%만 낸 것
-  const RATE_KEY = { '온누리상품권': 'onnuriRate', '광주상생카드': 'sangsaengRate' };
-  const RATE_DEFAULT = { onnuriRate: 10, sangsaengRate: 7 };
-  const DISCOUNTED = new Set(Object.keys(RATE_KEY));
-  const rateVal = k => { const v = S.settings[k]; return Math.min(50, Math.max(0, Number(v == null ? RATE_DEFAULT[k] : v) || 0)); };
-  const rateOf = inst => RATE_KEY[inst] ? rateVal(RATE_KEY[inst]) : 0;
   function applyDiscount(p) {
     const r = rateOf(p.institution);
     if (!r || p.instType !== 'PAY' || (p.direction === 'IN' && !p.isCancel)) return p;
@@ -585,7 +586,7 @@
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.21';
+  const APP_VERSION = '1.22';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
