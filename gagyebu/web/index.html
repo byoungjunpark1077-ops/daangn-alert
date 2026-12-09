@@ -42,6 +42,16 @@
   <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
   <div id="toast"></div>
 
+  <script>
+    // 시작하다 오류가 나면 빈 화면 대신 이유를 보여 준다
+    window.addEventListener('error', ev => {
+      if (document.getElementById('bootErr')) return;
+      const d = document.createElement('div'); d.id = 'bootErr';
+      d.style.cssText = 'position:fixed;left:12px;right:12px;top:90px;z-index:99;background:#fff3f0;color:#b00020;border-radius:12px;padding:14px;font-size:14px;line-height:1.5';
+      d.textContent = '앱을 여는 중 오류가 났어요. 화면을 캡처해서 보내 주세요. (' + (ev.message || '') + ')';
+      document.body.appendChild(d);
+    });
+  </script>
   <script src="core.js"></script>
   <script src="app.js"></script>
 </body>

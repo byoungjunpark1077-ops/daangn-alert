@@ -1,5 +1,5 @@
 // 오프라인에서도 열리도록 앱 파일을 캐시 (네트워크 우선, 실패하면 캐시)
-const CACHE = 'gagyebu-v22';
+const CACHE = 'gagyebu-v23';
 const CONFIG = 'gagyebu-config'; // 알림 계산용 설정 (앱이 써 둠)
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'apps-script.gs', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png'];
 
@@ -7,7 +7,7 @@ importScripts('core.js');
 const C = self.GagyebuCore;
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== CONFIG).map(k => caches.delete(k))))
@@ -17,7 +17,8 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // 구글 시트 요청은 건드리지 않음
   e.respondWith(
-    fetch(e.request).then(res => {
+    // 브라우저 캐시(최대 10분)에 묵은 파일이 남지 않게 매번 서버에 새 버전이 있는지 확인
+    fetch(e.request, { cache: 'no-cache' }).then(res => {
       const copy = res.clone();
       caches.open(CACHE).then(c => c.put(e.request, copy));
       return res;
