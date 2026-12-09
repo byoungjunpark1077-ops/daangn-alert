@@ -43,6 +43,7 @@
     inst('부산은행', BANK, 'BNK부산'),
     inst('경남은행', BANK, 'BNK경남'),
     inst('iM뱅크', BANK, '대구은행', 'DGB'),
+    inst('광주상생카드', PAY, '광주상생', '상생카드'),
     inst('광주은행', BANK),
     inst('전북은행', BANK),
     inst('제주은행', BANK),
@@ -168,7 +169,11 @@
 
     // 보낸 곳이 '신한 슈퍼SOL'(은행)이어도 내용에 '신한카드'가 있으면 카드로
     const iS = findInstitution(sender), iT = findInstitution(text);
-    const i = (iS && iT && CARD_OF[iS.name] === iT.name) ? iT : (iS || iT);
+    let i = (iS && iT && CARD_OF[iS.name] === iT.name) ? iT : (iS || iT);
+    // '[광주은행] 광주상생카드 승인…'처럼 은행 이름이 같이 와도 상생카드로 본다
+    // (통장 입출금 알림에 '상생카드충전'이라고만 적힌 건 통장 쪽이라 그대로 둔다)
+    const SS = /상생카드|광주상생/;
+    if (SS.test(sender) || (SS.test(text) && !/입금|출금/.test(text.replace(/입출금/g, '')))) i = BY_NAME['광주상생카드'];
     // 들어옴/나감을 못 찾았어도 잔액이 있으면 넘긴다 (앱이 직전 잔액과 비교해서 정함)
     const d = direction(full, i, balance != null) || (balance != null ? { dir: null, cancel: false } : null);
     if (!d) return null;
@@ -322,7 +327,7 @@
   /** 짝이 없어도, 보낸/받는 사람이 나면 내 계좌끼리 옮긴 돈 (예: 카카오페이 → 내 은행, 카카오페이 쪽 문자는 없음) */
   // 선불·상품권 충전: 통장에서 온누리상품권 사러 나간 돈, 페이 앱에 '충전'으로 들어온 돈은
   // 쓴 돈이 아니라 내 돈을 옮긴 것(이체). 실제 사용은 그 앱의 결제 알림으로 따로 잡힌다.
-  const TOPUP_TARGET = /온누리|조폐공사|KOMSCO/i;
+  const TOPUP_TARGET = /온누리|조폐공사|KOMSCO|상생카드|광주상생/i;
   function isTopUp(t, text) {
     if (t.isCancel) return false;
     const all = (t.counterparty || '') + ' ' + (text || '');

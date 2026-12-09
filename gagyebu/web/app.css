@@ -128,3 +128,4 @@ input.num { width: 72px; text-align: right; display: inline-block; padding: 6px 
 .seg { display: flex; background: var(--line); border-radius: 10px; padding: 3px; margin: 10px 16px 0; }
 .seg button { flex: 1; padding: 7px 0; border-radius: 8px; font-size: 14px; color: var(--sub); }
 .seg button.on { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.group.pad .row2 + .row2 { margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(0,0,0,.08); }

@@ -231,3 +231,13 @@ test('온누리 충전: 제목 없는 통장 알림은 잔액으로 정하고, �
   assert.equal(k.counterparty, '디지털온누리상품권 충전');
   assert.ok(C.isTopUp(k, '충전'));
 });
+
+test('광주상생카드: 결제는 상생카드(페이), 통장 충전 출금은 이체', () => {
+  let r = C.parse('[광주은행] 광주상생카드 승인 9,300원 12/09 12:00 무등식당', '광주은행');
+  assert.equal(r.institution, '광주상생카드'); assert.equal(r.instType, 'PAY'); assert.equal(r.direction, 'OUT');
+  r = C.parse('[광주상생카드] 100,000원 충전되었습니다.', '광주상생카드');
+  assert.equal(r.direction, 'IN'); assert.ok(C.isTopUp(r, '충전'));
+  const bank = '[광주은행] 출금 93,000원 상생카드충전 잔액 900,000원';
+  r = C.parse(bank, '광주은행');
+  assert.equal(r.institution, '광주은행'); assert.equal(r.direction, 'OUT'); assert.ok(C.isTopUp(r, bank));
+});
