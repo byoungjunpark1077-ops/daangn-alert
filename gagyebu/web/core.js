@@ -170,7 +170,7 @@
     const iS = findInstitution(sender), iT = findInstitution(text);
     const i = (iS && iT && CARD_OF[iS.name] === iT.name) ? iT : (iS || iT);
     // 들어옴/나감을 못 찾았어도 잔액이 있으면 넘긴다 (앱이 직전 잔액과 비교해서 정함)
-    const d = direction(full, i) || (balance != null ? { dir: null, cancel: false } : null);
+    const d = direction(full, i, balance != null) || (balance != null ? { dir: null, cancel: false } : null);
     if (!d) return null;
 
     const isCardTx = (i && i.type === CARD) || CARD_WORDS.test(full);
@@ -186,10 +186,11 @@
       counterparty: counterparty(text), balance, accountHint: hint, isCancel: d.cancel,
     };
     if (foreign) r.foreign = foreign;
+    if (d.hint) r.dirHint = d.hint;
     return r;
   }
 
-  function direction(full, i) {
+  function direction(full, i, hasBalance) {
     const t = full.replace(/입출금/g, '');
     if (t.includes('취소')) return { dir: IN, cancel: true };
     if ((i && i.type === CARD) || CARD_WORDS.test(t)) return { dir: OUT, cancel: false };
@@ -197,10 +198,14 @@
     if (iIn >= 0 || iOut >= 0) {
       return { dir: (iOut < 0 || (iIn >= 0 && iIn < iOut)) ? IN : OUT, cancel: false };
     }
-    if (SENT_TO_ME.test(t)) return { dir: IN, cancel: false };
-    if (IN_WORDS.test(t)) return { dir: IN, cancel: false };
-    if (OUT_WORDS.test(t)) return { dir: OUT, cancel: false };
-    return null;
+    let guess = null;
+    // 통장에서 '충전'은 돈이 빠져나가 다른 곳(페이·상품권)을 채운 것
+    if (i && i.type === BANK && /충전/.test(t)) guess = OUT;
+    else if (SENT_TO_ME.test(t) || IN_WORDS.test(t)) guess = IN;
+    else if (OUT_WORDS.test(t)) guess = OUT;
+    // 입금/출금 표시 없는 통장 알림에 잔액이 있으면 단어보다 잔액 비교를 믿는다 (앱이 정함)
+    if (i && i.type === BANK && hasBalance) return { dir: null, cancel: false, hint: guess };
+    return guess ? { dir: guess, cancel: false } : null;
   }
 
   // 앱 알림처럼 '가맹점명: OOO' 으로 적혀 오면 그 값을 쓴다
@@ -216,6 +221,8 @@
     }
     const pa = /([가-힣A-Za-z0-9&]+)에서\s*\d[\d,]*원/.exec(body);   // '땡겨요에서 24,000원이 결제'
     if (pa && !isInstitutionName(pa[1])) return pa[1];
+    const ch = /([가-힣A-Za-z0-9]+)에\s*\d[\d,]*원이?\s*충전/.exec(body);   // '디지털온누리상품권에 10,000원이 충전'
+    if (ch) return ch[1] + ' 충전';
     const an = AMT_NAME_ACCT.exec(body);
     if (an && !/^(입금|출금|이체)$/.test(an[1])) return an[1].trim();
     const pm = PERSON.exec(body);

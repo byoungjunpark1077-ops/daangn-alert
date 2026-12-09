@@ -216,3 +216,18 @@ test('리드·악기 카테고리', () => {
   for (const cp of ['LAVOROREED', 'Vandoren', '반도렌 리드', '낙원상가 OO악기', 'D\'Addario Woodwinds']) assert.equal(C.guessCategory(cp, 'EXPENSE'), '리드·악기', cp);
   assert.equal(C.guessCategory('스타벅스', 'EXPENSE'), '카페');
 });
+
+test('온누리 충전: 제목 없는 통장 알림은 잔액으로 정하고, 단어 힌트는 출금', () => {
+  const b = C.parse('9,300원 온누리충전 입출금(6373)\n12.09 11:23 잔액  1,005,905원', '신한 슈퍼SOL');
+  assert.equal(b.direction, null);
+  assert.equal(b.dirHint, 'OUT');
+  assert.equal(b.balance, 1005905);
+  assert.ok(C.isTopUp(Object.assign({}, b, { direction: 'OUT' }), ''));
+  const t = C.parse('출금\n9,300원 온누리충전 입출금(6373)\n12.09 11:23 잔액  1,005,905원', '신한 슈퍼SOL');
+  assert.equal(t.direction, 'OUT');
+  const k = C.parse('[디지털온누리상품권]\n박병준님, 디지털온누리상품권에 10,000원이 충전되었습니다.', '온누리상품권');
+  assert.equal(k.amount, 10000);
+  assert.equal(k.direction, 'IN');
+  assert.equal(k.counterparty, '디지털온누리상품권 충전');
+  assert.ok(C.isTopUp(k, '충전'));
+});

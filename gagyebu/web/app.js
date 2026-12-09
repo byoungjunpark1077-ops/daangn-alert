@@ -215,6 +215,7 @@
       (!p.accountHint || !x.accountHint || x.accountHint === p.accountHint)).sort((a, b) => b.time - a.time || b.id - a.id)[0];
     if (prev && prev.balance - p.amount === p.balance) return Object.assign({}, p, { direction: 'OUT' });
     if (prev && prev.balance + p.amount === p.balance) return Object.assign({}, p, { direction: 'IN' });
+    if (p.dirHint) return Object.assign({}, p, { direction: p.dirHint });
     return Object.assign({}, p, { direction: 'OUT', dirGuess: true });
   }
 
@@ -580,7 +581,7 @@
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.18';
+  const APP_VERSION = '1.19';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
