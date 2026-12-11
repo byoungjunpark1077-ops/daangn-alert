@@ -251,3 +251,15 @@ test('광주상생 체크카드는 카드, 캐시백은 통장 수입', () => {
   r = C.parse('[광주은행] 광주상생카드 캐시백 1,500원 지급', '광주은행');
   assert.equal(r.instType, 'BANK'); assert.equal(r.direction, 'IN');
 });
+
+test('할부 개월 수', () => {
+  let r = C.parse('[Web발신]\n신한카드(0099)승인 박*준 300,000원(03개월)12/08 13:24 하이마트 누적1,234,567원');
+  assert.equal(r.installment, 3); assert.equal(r.counterparty, '하이마트');
+  r = C.parse('현대카드 승인\n박*준\n600,000원 6개월\n12/08 21:34\n애플스토어');
+  assert.equal(r.installment, 6); assert.equal(r.counterparty, '애플스토어');
+  r = C.parse('KB국민카드 승인 홍*동님 240,000원 무이자12개월 12/08 쿠팡');
+  assert.equal(r.installment, 12); assert.equal(r.counterparty, '쿠팡');
+  r = C.parse('신한카드(0099)승인 박*준 15,100원(일시불)12/08 21:34 GS25');
+  assert.equal(r.installment, undefined);
+  assert.equal(C.installmentOf('할부(03)'), 3);
+});

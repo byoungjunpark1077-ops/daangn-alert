@@ -104,6 +104,14 @@
   const IN_WORDS = /받았|받기\s*완료|들어왔|환불|충전|캐시백|이자\s*지급/;
   const OUT_WORDS = /승인|결제|보냈|송금|이체|사용|납부|구매|인출|출금/;
   const CARD_WORDS = /승인|일시불|할부|체크카드|신용카드|해외취소/;
+  // 할부 개월: '3개월', '(03개월)', '할부 3', '할부(03)', '무이자3개월' → 3 (일시불·1개월이면 0)
+  function installmentOf(text) {
+    const t = String(text || '');
+    if (/일시불/.test(t)) return 0;
+    const m = /할부\s*\(?\s*0?(\d{1,2})\s*(?:개월)?/.exec(t) || /(\d{1,2})\s*개월/.exec(t);
+    const n = m ? parseInt(m[1], 10) : 0;
+    return n >= 2 && n <= 60 ? n : 0;
+  }
 
   // 해외 결제: 'CAD 50.00', 'USD12.5', '241.53 유로' → 원화는 대략 환율로 어림 (앱에서 누적 차이로 다시 맞춤)
   const FNUM = '\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?';
@@ -195,6 +203,7 @@
       counterparty: counterparty(text) || (d.dir === IN && /캐시백/.test(text) ? '캐시백' : ''), balance, accountHint: hint, isCancel: d.cancel,
     };
     if (foreign) r.foreign = foreign;
+    if (type === CARD) { const n = installmentOf(text); if (n) r.installment = n; }
     if (d.hint) r.dirHint = d.hint;
     return r;
   }
@@ -247,6 +256,7 @@
     for (const a of ALL_ALIASES) work = work.split(a).join(' ');
     // 대소문자 무시 제거 (kakaopay 등)
     for (const a of ALL_ALIASES) work = work.replace(new RegExp(a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ');
+    work = work.replace(/무이자|부분무이자|할부\s*\(?\s*\d{0,2}\s*(?:개월)?\)?|\(?\d{1,2}\s*개월\)?/g, ' ');
     for (const w of ['해외승인', '해외취소', '승인취소', '승인', '일시불', '입출금', '입금', '출금', '체크', '님']) work = work.split(w).join(' ');
 
     // '주식회사 카'처럼 잘린 이름은 한 덩어리로 (카드사가 가맹점 이름을 잘라서 보냄)
@@ -394,7 +404,7 @@
   }
 
   const api = {
-    IN, OUT, BANK, CARD, PAY, WALLET, UNKNOWN, KIND, EXPENSE_CATS, INCOME_CATS,
+    IN, OUT, BANK, CARD, PAY, WALLET, UNKNOWN, KIND, EXPENSE_CATS, INCOME_CATS, installmentOf,
     parse, counterparty, findInstitution, isDuplicate, findDuplicate, isTransferPair,
     findTransferPartner, isSelfTransfer, isTopUp, defaultKind, guessCategory, TRANSFER_WINDOW_MS,
   };

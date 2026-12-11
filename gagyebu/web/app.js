@@ -265,7 +265,7 @@
       instType: p.instType, accountHint: p.accountHint, counterparty: p.counterparty, balance: p.balance,
       isCancel: p.isCancel, category: guess(p.counterparty, kind, p.institution),
       memo: p.discountMemo ? p.discountMemo : p.dirGuess ? '들어온 돈인지 나간 돈인지 확인해 주세요' : p.foreign ? `${p.foreign.cur} ${p.foreign.value}${p.fxGuess ? ' · 원화는 대략 환율' : ''}` : '',
-      foreign: p.foreign || null, face: p.face || null, fxGuess: !!p.fxGuess,
+      foreign: p.foreign || null, face: p.face || null, fxGuess: !!p.fxGuess, installment: p.installment || 0,
       kind, dupOf: null, pairId: null, manual: false, raw,
     };
   }
@@ -484,6 +484,29 @@
     if (e.instType === 'CARD') return e;
     return S.entries.find(x => x.dupOf === e.id && x.instType === 'CARD') || null;
   }
+  // 할부: 승인 금액은 산 날 결제기간에 다 잡고, 매달 나눠 낼 돈과 남은 회차는 따로 보여 준다
+  const instOf = e => e.installment || (e.raw ? C.installmentOf(e.raw) : 0);
+  function cycleIndex(t) {                       // 결제기간 번호 (달 단위)
+    const D = cycleDay(), d = new Date(t);
+    return d.getFullYear() * 12 + d.getMonth() - (d.getDate() < D ? 1 : 0);
+  }
+  function installments(start) {
+    const now = cycleIndex(start), out = [];
+    for (const e of S.entries) {
+      const c = cardTx(e);
+      if (!c || e.direction !== 'OUT') continue;
+      const n = instOf(c) || instOf(e);
+      if (!n) continue;
+      const cancelled = S.entries.some(x => x.dupOf == null && x.direction === 'IN' && x.isCancel && x.amount === e.amount &&
+        x.time > e.time && (cardTx(x) || x).institution === c.institution);
+      if (cancelled) continue;
+      const k = now - cycleIndex(e.time) + 1;     // 이번 기간이 몇 회차인지
+      if (k < 1 || k > n) continue;
+      const monthly = Math.round(e.amount / n);
+      out.push({ e, c, n, k, monthly, left: e.amount - monthly * k });
+    }
+    return out.sort((a, b) => b.e.time - a.e.time);
+  }
   function renderCard() {
     const { start, end } = cycleRange();
     const list = S.entries.filter(e => e.time >= start && e.time < end)
@@ -501,11 +524,24 @@
       ${cards.size ? '<hr>' + [...cards].sort((a, b) => b[1] - a[1]).map(([k, v]) =>
         `<div class="row2"><span>💳 ${esc(k)}</span><b>${won(v)}</b></div>`).join('') : ''}
     </div>`;
+    const ins = installments(start);
+    if (ins.length) {
+      const monthSum = ins.reduce((s, x) => s + x.monthly, 0);
+      h += `<div class="card"><div class="sub">할부 · 이번 결제기간에 낼 할부금</div>
+        <div class="big">${won(monthSum)}</div>
+        <div class="sub">${ins.length}건 진행 중 · 남은 할부금 ${won(ins.reduce((s, x) => s + x.left, 0))}</div><hr>
+        ${ins.map(x => `<div class="row2"><span>${esc(x.c.counterparty || x.e.counterparty || x.c.institution)}
+          <small class="muted">${x.k}/${x.n}회 · ${won(x.e.amount)}</small></span><b>${won(x.monthly)}</b></div>`).join('')}
+        <div class="sub" style="margin-top:8px">위 누적 사용에는 할부도 산 날 전액으로 들어가요. 회차는 산 날의 결제기간을 1회로 셌어요.</div>
+      </div>`;
+    }
     if (!list.length) h += `<div class="empty">이 기간 카드 사용 내역이 없어요.<br>결제기간 시작일은 설정에서 바꿀 수 있어요 (지금: 매달 ${cycleDay()}일).</div>`;
     h += byDay(list.map(x => {
       const e = x.e, c = x.c;
       const refund = e.direction === 'IN';
-      const sub = [c.institution, hhmm(e.time), e.category, e.memo || null].filter(Boolean).join(' · ');
+      const n = instOf(c) || instOf(e);
+      const sub = [c.institution, hhmm(e.time), n && !refund ? `${n}개월 할부 · 월 ${won(Math.round(e.amount / n))}` : null,
+        e.category, e.memo || null].filter(Boolean).join(' · ');
       return { time: e.time, sum: amt(x), html: itemHtml(e.id, refund ? '↩️' : emoji(e), c.counterparty || e.counterparty || c.institution, sub,
         refund ? '+' + won(e.amount) + ' 취소' : '-' + won(e.amount), refund ? 'income' : 'expense') };
     }), s => (s > 0 ? '-' : '+') + won(Math.abs(s)), c => `누적 ${won(c)}`);
@@ -586,7 +622,7 @@
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.23';
+  const APP_VERSION = '1.24';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
