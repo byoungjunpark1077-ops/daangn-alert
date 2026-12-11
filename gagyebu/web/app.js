@@ -95,12 +95,7 @@
     const d = new Date(); let y = d.getFullYear(), m = d.getMonth();
     if (d.getDate() < day) { m--; if (m < 0) { m = 11; y--; } }
     const start = new Date(y, m, day).getTime(), end = new Date(y, m + 1, day).getTime();
-    let total = 0;
-    for (const e of S.entries) {
-      if (e.time < start || e.time >= end || e.dupOf != null) continue;
-      if (e.instType !== 'CARD' && !S.entries.some(x => x.dupOf === e.id && x.instType === 'CARD')) continue;
-      total += e.direction === 'OUT' ? e.amount : -e.amount;
-    }
+    const total = billTotal(start, end).sum;
     const cfg = { url: S.settings.url, token: S.settings.token, row: S.lastRow, cycleDay: day, cycleStart: start, total,
       rates: Object.fromEntries(Object.keys(RATE_KEY).map(k => [k, rateOf(k)])) };
     caches.open('gagyebu-config').then(c => c.put('config', new Response(JSON.stringify(cfg), { headers: { 'Content-Type': 'application/json' } }))).catch(() => {});
@@ -342,7 +337,7 @@
   let tab = localStorage.getItem(TAB_KEY) || 'card';
   if (!['card', 'bank', 'list', 'stats', 'settings'].includes(tab)) tab = 'card';
   let month = (() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; })();
-  const cycleDay = () => Math.min(28, Math.max(1, Number(S.settings.cycleDay) || 1));
+  function cycleDay() { return Math.min(28, Math.max(1, Number(S.settings.cycleDay) || 1)); }
   // 카드 결제 기간: 매달 cycleDay일 ~ 다음 달 (cycleDay-1)일. 오늘이 들어 있는 기간에서 시작
   let cycle = (() => {
     const d = new Date(); let y = d.getFullYear(), m = d.getMonth();
@@ -496,7 +491,36 @@
     return S.entries.find(x => x.dupOf === e.id && x.instType === 'CARD') || null;
   }
   // 할부: 승인 금액은 산 날 결제기간에 다 잡고, 매달 나눠 낼 돈과 남은 회차는 따로 보여 준다
-  const instOf = e => e.instSet ? (e.installment || 0) : (e.installment || (e.raw ? C.installmentOf(e.raw) : 0));
+  function instOf(e) { return e.instSet ? (e.installment || 0) : (e.installment || (e.raw ? C.installmentOf(e.raw) : 0)); }
+  function instOfTx(e, c) { return instOf(c) || instOf(e); }
+  // 할부로 산 걸 취소한 내역: 할부 목록에서 빠지므로 낼 돈에서도 빼지 않는다(0)
+  function isInstCancel(e) {
+    if (e.direction !== 'IN' || !e.isCancel) return false;
+    const inst = (cardTx(e) || e).institution;
+    return S.entries.some(o => o !== e && o.direction === 'OUT' && o.amount === e.amount && o.time <= e.time && cardTx(o) &&
+      instOfTx(o, cardTx(o)) && cardTx(o).institution === inst);
+  }
+  // 다음 달에 낼 돈: 일시불은 산 금액, 할부는 이번 기간 회차 금액(예전에 산 할부 포함), 취소는 뺀다
+  function billOf(e, c) {
+    const n = e.direction === 'OUT' ? instOfTx(e, c) : 0;
+    if (n) return Math.round(e.amount / n);
+    if (isInstCancel(e)) return 0;
+    return e.direction === 'OUT' ? e.amount : -e.amount;
+  }
+  function billTotal(start, end) {
+    let sum = 0; const per = new Map();
+    const add = (k, v) => { sum += v; per.set(k, (per.get(k) || 0) + v); };
+    for (const e of S.entries) {
+      if (e.time < start || e.time >= end) continue;
+      const c = cardTx(e);
+      if (!c || (e.direction === 'OUT' && instOfTx(e, c))) continue;    // 할부는 아래에서 회차 금액으로
+      if (/체크/.test(c.institution)) continue;                         // 체크카드는 통장에서 바로 나가서 다음 달에 낼 돈이 아님
+      add(c.institution, billOf(e, c));
+    }
+    const ins = installments(start);
+    for (const x of ins) add(x.c.institution, x.monthly);
+    return { sum, per, ins, lump: sum - ins.reduce((t, x) => t + x.monthly, 0) };
+  }
   function cycleIndex(t) {                       // 결제기간 번호 (달 단위)
     const D = cycleDay(), d = new Date(t);
     return d.getFullYear() * 12 + d.getMonth() - (d.getDate() < D ? 1 : 0);
@@ -522,20 +546,18 @@
     const { start, end } = cycleRange();
     const list = S.entries.filter(e => e.time >= start && e.time < end)
       .map(e => ({ e, c: cardTx(e) })).filter(x => x.c).sort((a, b) => b.e.time - a.e.time || b.e.id - a.e.id);
-    const amt = x => x.e.direction === 'OUT' ? x.e.amount : -x.e.amount;
-    const total = list.reduce((s, x) => s + amt(x), 0);
-    const cards = new Map();
-    for (const x of list) cards.set(x.c.institution, (cards.get(x.c.institution) || 0) + amt(x));
+    const amt = x => billOf(x.e, x.c);
+    const bill = billTotal(start, end), total = bill.sum, cards = bill.per;
     const now = Date.now();
     const daysLeft = now >= start && now < end ? Math.ceil((end - now) / 86400000) : null;
     let h = connectWarn();
-    h += `<div class="card"><div class="sub">이번 결제기간 모든 카드 누적 사용</div>
+    h += `<div class="card"><div class="sub">이번 결제기간 카드값 (다음 달에 낼 돈)</div>
       <div class="big xl">${won(total)}</div>
-      <div class="sub">${cycleTitle()}${daysLeft != null ? ` · ${daysLeft}일 남음` : ''} · ${list.length}건</div>
+      <div class="sub">${cycleTitle()}${daysLeft != null ? ` · ${daysLeft}일 남음` : ''} · ${list.length}건${bill.ins.length ? ` · 일시불 ${won(bill.lump)} + 할부 ${won(total - bill.lump)}` : ''}</div>
       ${cards.size ? '<hr>' + [...cards].sort((a, b) => b[1] - a[1]).map(([k, v]) =>
         `<div class="row2"><span>💳 ${esc(k)}</span><b>${won(v)}</b></div>`).join('') : ''}
     </div>`;
-    const ins = installments(start);
+    const ins = bill.ins;
     if (ins.length) {
       const monthSum = ins.reduce((s, x) => s + x.monthly, 0);
       h += `<div class="card"><div class="sub">할부 · 이번 결제기간에 낼 할부금</div>
@@ -543,18 +565,19 @@
         <div class="sub">${ins.length}건 진행 중 · 남은 할부금 ${won(ins.reduce((s, x) => s + x.left, 0))}</div><hr>
         ${ins.map(x => `<div class="row2 inst"><span>${esc(x.c.counterparty || x.e.counterparty || x.c.institution)}
           <small class="muted">${x.k}/${x.n}회 · ${won(x.e.amount)}</small></span><b>${won(x.monthly)}</b></div>`).join('')}
-        <div class="sub" style="margin-top:8px">위 누적 사용에는 할부도 산 날 전액으로 들어가요. 회차는 산 날의 결제기간을 1회로 셌어요.</div>
+        <div class="sub" style="margin-top:8px">위 카드값에는 할부의 이번 회차 금액만 들어가요. 회차는 산 날의 결제기간을 1회로 셌어요.</div>
       </div>`;
     }
     if (!list.length) h += `<div class="empty">이 기간 카드 사용 내역이 없어요.<br>결제기간 시작일은 설정에서 바꿀 수 있어요 (지금: 매달 ${cycleDay()}일).</div>`;
     h += byDay(list.map(x => {
       const e = x.e, c = x.c;
       const refund = e.direction === 'IN';
-      const n = instOf(c) || instOf(e);
-      const sub = [c.institution, hhmm(e.time), n && !refund ? `${n}개월 할부 · 월 ${won(Math.round(e.amount / n))}` : null,
-        e.category, e.memo || null].filter(Boolean).join(' · ');
+      const n = refund ? 0 : instOfTx(e, c);
+      const sub = [c.institution, hhmm(e.time), n ? `${n}개월 할부 · 전체 ${won(e.amount)}` : null,
+        isInstCancel(e) ? '할부 취소' : null, e.category, e.memo || null].filter(Boolean).join(' · ');
+      const shown = n ? Math.round(e.amount / n) : e.amount;
       return { time: e.time, sum: amt(x), html: itemHtml(e.id, refund ? '↩️' : emoji(e), c.counterparty || e.counterparty || c.institution, sub,
-        refund ? '+' + won(e.amount) + ' 취소' : '-' + won(e.amount), refund ? 'income' : 'expense') };
+        refund ? '+' + won(e.amount) + ' 취소' : '-' + won(shown), refund ? 'income' : 'expense') };
     }), s => (s > 0 ? '-' : '+') + won(Math.abs(s)), c => `누적 ${won(c)}`);
     $('#tab-card').innerHTML = h;
   }
@@ -633,7 +656,7 @@
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.28';
+  const APP_VERSION = '1.29';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>

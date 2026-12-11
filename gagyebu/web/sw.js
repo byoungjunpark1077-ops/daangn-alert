@@ -1,5 +1,5 @@
 // 오프라인에서도 열리도록 앱 파일을 캐시 (네트워크 우선, 실패하면 캐시)
-const CACHE = 'gagyebu-v28';
+const CACHE = 'gagyebu-v29';
 const CONFIG = 'gagyebu-config'; // 알림 계산용 설정 (앱이 써 둠)
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'apps-script.gs', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png'];
 
@@ -64,19 +64,20 @@ async function buildNotice() {
   }
   const base = cfg.cycleStart === cyc.start ? (cfg.total || 0) : 0;
   const sum = base + list.filter(t => t.instType === 'CARD' && t.time >= cyc.start && t.time < cyc.end)
-    .reduce((s, t) => s + (t.direction === 'OUT' ? t.amount : -t.amount), 0);
-  if (!last) return { title: '💳 카드 결제', body: `${rangeText(cyc)} 누적 ${won(sum)}` };
+    // 다음 달에 낼 돈 기준: 할부는 이번 회차 금액만
+    .reduce((s, t) => s + (t.direction === 'OUT' ? (t.installment ? Math.round(t.amount / t.installment) : t.amount) : -t.amount), 0);
+  if (!last) return { title: '💳 카드 결제', body: `${rangeText(cyc)} 카드값 ${won(sum)}` };
   const cancel = last.direction === 'IN';
   if (last.instType === 'PAY') {
     const paid = Math.round(last.amount * (100 - cfg.rates[last.institution]) / 100);
     return {
       title: `🎟️ ${last.institution} ${won(paid)}${last.counterparty ? ' · ' + last.counterparty : ''}`,
-      body: `카드 결제기간(${rangeText(cyc)}) 누적 ${won(sum)}`,
+      body: `카드 결제기간(${rangeText(cyc)}) 카드값 ${won(sum)}`,
     };
   }
   return {
-    title: `💳 ${last.institution} ${cancel ? '+' : ''}${won(last.amount)}${cancel ? ' 취소' : ''}${last.counterparty ? ' · ' + last.counterparty : ''}`,
-    body: `이번 결제기간(${rangeText(cyc)}) 누적 ${won(sum)}`,
+    title: `💳 ${last.institution} ${cancel ? '+' : ''}${won(last.amount)}${cancel ? ' 취소' : ''}${!cancel && last.installment ? ` (${last.installment}개월)` : ''}${last.counterparty ? ' · ' + last.counterparty : ''}`,
+    body: `이번 결제기간(${rangeText(cyc)}) 카드값 ${won(sum)}`,
   };
 }
 
