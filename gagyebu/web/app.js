@@ -485,7 +485,7 @@
     return S.entries.find(x => x.dupOf === e.id && x.instType === 'CARD') || null;
   }
   // 할부: 승인 금액은 산 날 결제기간에 다 잡고, 매달 나눠 낼 돈과 남은 회차는 따로 보여 준다
-  const instOf = e => e.installment || (e.raw ? C.installmentOf(e.raw) : 0);
+  const instOf = e => e.instSet ? (e.installment || 0) : (e.installment || (e.raw ? C.installmentOf(e.raw) : 0));
   function cycleIndex(t) {                       // 결제기간 번호 (달 단위)
     const D = cycleDay(), d = new Date(t);
     return d.getFullYear() * 12 + d.getMonth() - (d.getDate() < D ? 1 : 0);
@@ -622,7 +622,7 @@
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.24';
+  const APP_VERSION = '1.25';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -826,6 +826,8 @@
       <div><label>금액</label><input name="amount" inputmode="numeric" value="${e.amount}"></div>
       <div><label>내용 (가맹점·보낸 사람)</label><input name="cp" value="${esc(e.counterparty || '')}"></div>
       <div><label>메모</label><input name="memo" value="${esc(e.memo || '')}"></div>
+      ${cardTx(e) && e.direction === 'OUT' ? `<div><label>할부 개월 (일시불이면 비워 두기)</label>
+        <input name="instn" inputmode="numeric" placeholder="예: 6" value="${instOf(e) || ''}"></div>` : ''}
       <div><label>구분</label>${chips('kind', kindOptions(true), e.kind)}</div>
       <div data-cat>${e.kind === 'TRANSFER' ? '<div class="sub">이체는 수입·지출 합계에 넣지 않아요 (내 계좌끼리 옮긴 돈, 적금 등).</div>'
         : `<label>카테고리</label>${chips('category', catOptions(e.kind), e.category)}`}</div>
@@ -842,6 +844,10 @@
       const kind = val('kind') || e.kind;
       if (e.kind === 'TRANSFER' && kind !== 'TRANSFER' && e.pairId != null) unpair(e.id);
       const before = e.category, beforeCp = e.counterparty;
+      if (form.instn) {
+        const n = parseInt(form.instn.value.replace(/\D/g, ''), 10) || 0;
+        if (n !== instOf(e)) { e.installment = n >= 2 && n <= 60 ? n : 0; e.instSet = true; }
+      }
       Object.assign(e, { amount, counterparty: form.cp.value.trim(), memo: form.memo.value.trim(), kind,
         category: kind === 'TRANSFER' ? '이체' : (val('category') || e.category) });
       if (kind !== 'TRANSFER' && e.counterparty && (e.category !== before || e.counterparty !== beforeCp)) {
@@ -864,7 +870,8 @@
       <div><label>날짜</label><input type="date" name="date" value="${iso}"></div>
       <div><label>금액</label><input name="amount" inputmode="numeric" placeholder="0"></div>
       <div><label>내용</label><input name="cp"></div>
-      <div><label>결제 수단</label><input name="inst" value="현금"></div>
+      <div><label>결제 수단 (카드면 카드 이름, 예: 신한카드)</label><input name="inst" value="현금"></div>
+      <div><label>할부 개월 (카드 할부일 때만, 예: 6)</label><input name="instn" inputmode="numeric" placeholder="일시불이면 비워 두기"></div>
       <div><label>메모</label><input name="memo"></div>
       <div><label>구분</label>${chips('kind', kindOptions(false), 'EXPENSE')}</div>
       <div data-cat><label>카테고리</label>${chips('category', catOptions('EXPENSE'), '기타')}</div>
@@ -876,10 +883,13 @@
       const [y, m, d] = form.date.value.split('-').map(Number);
       const isToday = form.date.value === iso;
       const t = isToday ? Date.now() : new Date(y, m - 1, d, 12).getTime();
-      const cp = form.cp.value.trim();
+      const cp = form.cp.value.trim(), instName = form.inst.value.trim() || '현금';
+      const n = parseInt(form.instn.value.replace(/\D/g, ''), 10) || 0;
+      const isCard = kind === 'EXPENSE' && (n >= 2 || /카드/.test(instName));
       S.entries.push({
         id: S.nextId++, time: t, amount, direction: kind === 'INCOME' ? 'IN' : 'OUT',
-        institution: form.inst.value.trim() || '현금', instType: 'UNKNOWN', accountHint: null, counterparty: cp,
+        institution: instName, instType: isCard ? 'CARD' : 'UNKNOWN',
+        installment: isCard && n >= 2 && n <= 60 ? n : 0, instSet: isCard, accountHint: null, counterparty: cp,
         balance: null, isCancel: false, category: val('category') || guess(cp, kind), memo: form.memo.value.trim(),
         kind, dupOf: null, pairId: null, manual: true, raw: null,
       });
