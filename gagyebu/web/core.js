@@ -342,6 +342,87 @@
   // 선불·상품권 충전: 통장에서 온누리상품권 사러 나간 돈, 페이 앱에 '충전'으로 들어온 돈은
   // 쓴 돈이 아니라 내 돈을 옮긴 것(이체). 실제 사용은 그 앱의 결제 알림으로 따로 잡힌다.
   const TOPUP_TARGET = /온누리|조폐공사|KOMSCO|상생카드|광주상생/i;
+
+  // ---------- 캡처(스크린샷) 글자에서 내역 찾기 ----------
+  // 아이폰 단축어 '이미지에서 텍스트 추출'로 뽑은 글자. 한 장에 여러 건이 있을 수 있어서
+  // 금액을 기준으로 나누고, 그 주변 줄에서 날짜·가게 이름·할부 개월·회차를 찾는다. 앱에서 사람이 확인하고 넣는다.
+  const CAP_AMT = /(?:₩\s*)?(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d{4,8})(?![\d,])\s*(원)?/;
+  const CAP_SKIP = /누적|합계|총\s*(?:액|금액|이용|결제)|소계|잔액|잔여|남은|청구|예정|한도|이번\s*달|월\s*납입|납부할|회차|수수료|이자|포인트|적립|캐시백|이용\s*가능|최소|연회비/;
+  const CAP_NOT_NAME = /^(승인|일시불|할부|결제|결제\s*완료|완료|카드|내역|이용\s*내역|이용|상세|취소|승인\s*취소|국내|해외|체크|신용|금액|결제\s*금액|승인\s*금액|가맹점|가맹점명|이용\s*금액|합계|전체|오늘|어제|더보기|확인|닫기|일시불\/할부|\d+개월|무이자)$/;
+  function capDate(t, now) {
+    let m, y, mo, d;
+    if ((m = /(20\d{2})\s*[.\/-]\s*(\d{1,2})\s*[.\/-]\s*(\d{1,2})/.exec(t))) [y, mo, d] = [+m[1], +m[2], +m[3]];
+    else if ((m = /(20\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/.exec(t))) [y, mo, d] = [+m[1], +m[2], +m[3]];
+    else if ((m = /(?<!\d)(\d{2})\s*[.\/-]\s*(\d{1,2})\s*[.\/-]\s*(\d{1,2})(?!\d)/.exec(t))) [y, mo, d] = [2000 + +m[1], +m[2], +m[3]];
+    else if ((m = /(\d{1,2})\s*월\s*(\d{1,2})\s*일/.exec(t)) || (m = /(?<![\d.,])(\d{1,2})\s*[.\/]\s*(\d{1,2})(?![\d,]|\s*원|\s*회)/.exec(t))) [mo, d] = [+m[1], +m[2]];
+    else return null;
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    const n = new Date(now);
+    if (!y) { y = n.getFullYear(); if (new Date(y, mo - 1, d) > n) y--; }
+    return new Date(y, mo - 1, d, 12).getTime();
+  }
+  function capName(line) {
+    let t = line.replace(CAP_AMT, ' ').replace(/(20\d{2}|\d{2})?\s*[.\/-]?\s*\d{1,2}\s*[.\/]\s*\d{1,2}(\s*\(?[월화수목금토일]\)?)?/g, ' ')
+      .replace(/\d{1,2}\s*:\s*\d{2}(\s*:\s*\d{2})?/g, ' ').replace(/\d{1,2}\s*월\s*\d{1,2}\s*일/g, ' ')
+      .replace(/무이자|일시불|할부\s*\(?\s*\d{0,2}\s*(?:개월)?\)?|\(?\d{1,2}\s*개월\)?|승인|결제|완료|원$/g, ' ').replace(/\s+/g, ' ').trim();
+    t = t.replace(/^(?:가맹점명?|사용처|이용처|상호명?|거래처|결제처)\s*[:：]?\s*/, '');
+    if (/회차|개월|\d\s*\/\s*\d+\s*회|^중\b/.test(line)) return '';
+    if (!/[가-힣A-Za-z]{2,}/.test(t) || CAP_NOT_NAME.test(t) || t.length > 30) return '';
+    if (findInstitution(t) && findInstitution(t).name.replace(/카드|은행/, '').length >= t.replace(/카드|은행|\s/g, '').length) return '';
+    return t;
+  }
+  function parseCapture(text, now) {
+    now = now || Date.now();
+    const lines = String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const anchors = [];
+    lines.forEach((l, i) => {
+      const m = CAP_AMT.exec(l);
+      if (!m || CAP_SKIP.test(l)) return;
+      if (!m[2] && !/,/.test(m[1])) return;                    // '2026' 같은 숫자는 금액이 아님
+      if (!m[2] && /^\d{4,8}$/.test(m[1])) return;
+      const v = parseInt(m[1].replace(/,/g, ''), 10);
+      if (v >= 100) anchors.push({ i, v });
+    });
+    const inst = findInstitution(text);
+    const isDate = l => capDate(l, now) != null;
+    // 목록 모양: 날짜가 각 건의 맨 위에 있는지(카드 앱), 금액 아래에 있는지(페이 앱)
+    const dateTop = anchors.length > 0 && lines.slice(Math.max(0, anchors[0].i - 3), anchors[0].i).some(isDate);
+    return anchors.map((a, k) => {
+      const from = k ? anchors[k - 1].i + 1 : 0, to = k + 1 < anchors.length ? anchors[k + 1].i - 1 : lines.length - 1;
+      // 앞쪽: 금액 바로 위에서 날짜 줄을 만날 때까지 (목록에서는 날짜가 한 건의 맨 위)
+      const before = [];
+      for (let j = a.i - 1; j >= Math.max(from, a.i - 4); j--) {
+        if (!dateTop && isDate(lines[j]) && k > 0) break;      // 날짜가 아래에 오는 목록이면 위의 날짜는 앞 건 것
+        before.push(lines[j]);
+        if (dateTop && isDate(lines[j])) { if (j - 1 >= from && capName(lines[j - 1]) && !before.some(capName)) before.push(lines[j - 1]); break; }
+      }
+      // 뒤쪽: 다음 건의 날짜나 이름이 나오기 전까지 (할부·회차 정보는 보통 금액 아래)
+      const after = [];
+      for (let j = a.i + 1; j <= Math.min(to, a.i + 3); j++) {
+        const l = lines[j];
+        if (isDate(l) && !/개월|회차|할부/.test(l)) { if (!dateTop) after.push(l); if (dateTop ? k + 1 < anchors.length : true) break; }
+        if (k + 1 < anchors.length && anchors[k + 1].i - j <= 2 && capName(l) && !/개월|회차|할부|일시불/.test(l)) break;
+        after.push(l);
+      }
+      let time = capDate(lines[a.i], now);
+      for (const l of before) { if (time) break; time = capDate(l, now); }
+      for (const l of after) { if (time) break; time = capDate(l, now); }
+      const own = [lines[a.i], ...after].join('\n');
+      let months = installmentOf(own), round = 0, m;
+      if (!months && !/일시불/.test(own)) months = installmentOf(before.join('\n'));
+      const all = [own, ...before].join('\n');
+      if ((m = /(\d{1,2})\s*\/\s*(\d{1,2})\s*회/.exec(all))) { round = +m[1]; months = months || +m[2]; }
+      else if ((m = /(\d{1,2})\s*회차/.exec(all))) round = +m[1];
+      let dateGuess = false;
+      if (round && !time) { const d = new Date(now); time = new Date(d.getFullYear(), d.getMonth() - (round - 1), d.getDate(), 12).getTime(); dateGuess = true; }
+      let name = capName(lines[a.i]);
+      for (const l of before) { if (name) break; name = capName(l); }
+      for (const l of after) { if (name) break; name = capName(l); }
+      return { amount: a.v, time, dateGuess, counterparty: name, installment: months >= 2 ? months : 0, round,
+        institution: inst ? inst.name : '', cancel: /취소/.test(lines[a.i]) };
+    });
+  }
+
   function isTopUp(t, text) {
     if (t.isCancel) return false;
     const all = (t.counterparty || '') + ' ' + (text || '');
@@ -404,7 +485,7 @@
   }
 
   const api = {
-    IN, OUT, BANK, CARD, PAY, WALLET, UNKNOWN, KIND, EXPENSE_CATS, INCOME_CATS, installmentOf,
+    IN, OUT, BANK, CARD, PAY, WALLET, UNKNOWN, KIND, EXPENSE_CATS, INCOME_CATS, installmentOf, parseCapture,
     parse, counterparty, findInstitution, isDuplicate, findDuplicate, isTransferPair,
     findTransferPartner, isSelfTransfer, isTopUp, defaultKind, guessCategory, TRANSFER_WINDOW_MS,
   };

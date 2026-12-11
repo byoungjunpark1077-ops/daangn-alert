@@ -1,5 +1,5 @@
 // 오프라인에서도 열리도록 앱 파일을 캐시 (네트워크 우선, 실패하면 캐시)
-const CACHE = 'gagyebu-v25';
+const CACHE = 'gagyebu-v26';
 const CONFIG = 'gagyebu-config'; // 알림 계산용 설정 (앱이 써 둠)
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'apps-script.gs', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png'];
 
@@ -53,6 +53,7 @@ async function buildNotice() {
   const list = [];
   let id = 0, last = null;
   for (const r of (j.rows || []).sort((a, b) => a.row - b.row)) {
+    if (/^캡처/.test(String(r.sender || '').trim())) continue;   // 스크린샷 글자는 앱에서 확인하고 넣는다
     const p = C.parse(r.text, r.sender);
     if (!p || !p.direction) continue;
     const t = Object.assign({ id: ++id, time: r.time || Date.now() }, p);

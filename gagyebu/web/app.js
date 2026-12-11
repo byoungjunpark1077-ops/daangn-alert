@@ -165,6 +165,11 @@
   function ingest(text, sender, time, fp) {
     if (S.seen[fp]) return null;
     S.seen[fp] = 1;
+    if (/^캡처/.test(String(sender || '').trim())) {           // 단축어로 보낸 스크린샷 글자: 확인하고 넣는다
+      (S.captures = S.captures || []).push({ time, text });
+      S.logs.unshift({ time, sender, text, result: '캡처 · 확인 기다림' });
+      return '캡처';
+    }
     const p = C.parse(text, sender);
     let result = '인식 안 됨';
     if (p) result = addParsed(p, time, (sender ? sender + '\n' : '') + text);
@@ -324,6 +329,7 @@
       save();
       if (added || opts.loud) toast(added ? `문자 ${added}개를 가져왔어요` : '새 문자가 없어요');
       render();
+      if ((S.captures || []).length && !$('#dlg').open) captureDialog();
     } catch (e) {
       if (opts.loud) toast('시트에 연결하지 못했어요: ' + e.message);
     } finally {
@@ -398,7 +404,7 @@
     const transfers = visible.filter(e => e.kind === 'TRANSFER').length;
     const left = income - expense;
 
-    let h = '';
+    let h = captureBanner();
     if (!S.settings.url) {
       h += `<div class="card warn"><h3>구글 시트 연결이 아직 안 됐어요</h3>
         <div class="sub">연결하면 은행·카드 문자가 자동으로 들어옵니다.</div>
@@ -471,10 +477,15 @@
     });
     return h;
   }
+  function captureBanner() {
+    const n = (S.captures || []).length;
+    return n ? `<div class="card warn"><h3>📸 캡처 ${n}장을 확인해 주세요</h3>
+      <div class="sub">찾은 내역을 보고 넣을 것만 고르면 돼요.</div><button class="btn" data-capreview>확인하기</button></div>` : '';
+  }
   function connectWarn() {
-    return S.settings.url ? '' : `<div class="card warn"><h3>구글 시트 연결이 아직 안 됐어요</h3>
+    return captureBanner() + (S.settings.url ? '' : `<div class="card warn"><h3>구글 시트 연결이 아직 안 됐어요</h3>
       <div class="sub">연결하면 은행·카드 문자가 자동으로 들어옵니다.</div>
-      <button class="btn" data-go="settings">설정하러 가기</button></div>`;
+      <button class="btn" data-go="settings">설정하러 가기</button></div>`);
   }
 
   // ---------- 카드 ----------
@@ -622,7 +633,7 @@
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.25';
+  const APP_VERSION = '1.26';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -633,7 +644,7 @@
   const SUBS = {
     name: '내 이름', cycle: '카드 결제기간', cats: '카테고리', onnuri: '상품권 · 지역화폐 할인율',
     push: '카드 결제 알림', sheet: '구글 시트 연결', shortcut: '단축어 자동화 만들기', home: '홈 화면에 추가',
-    sample: '문자 붙여넣기 · 인식 시험', backup: '백업 · 내보내기', logs: '최근 받은 알림',
+    capture: '캡처로 넣기', sample: '문자 붙여넣기 · 인식 시험', backup: '백업 · 내보내기', logs: '최근 받은 알림',
   };
 
   function renderSettings() {
@@ -663,6 +674,7 @@
       ])}
       ${group('데이터', [
         row('logs', '📨', '#5B8DEF', '최근 받은 알림', unknown ? `인식 안 됨 ${unknown}` : `${S.logs.length}개`),
+        row('capture', '📸', '#5E5CE6', '캡처로 넣기'),
         row('sample', '🧪', '#2FB5A3', '문자 붙여넣기 · 인식 시험'),
         row('backup', '💾', '#8A8F98', '백업 · 내보내기'),
       ])}
@@ -716,6 +728,20 @@
         <div class="foot">문자로 받는 은행·카드는 <b>메시지</b> 자동화에 "내용 포함: 신한"처럼 넣고 같은 동작을 쓰면 돼요 (sender 필드는 없어도 돼요).</div>`;
       case 'home': return `<div class="group pad"><div class="sub">사파리에서 이 페이지를 열고 아래 <b>공유(□↑) → 홈 화면에 추가</b>.
         홈 화면 아이콘으로 열어야 데이터가 지워지지 않고, 알림도 받을 수 있어요.</div></div>`;
+      case 'capture': return `<div class="foot">카드 앱의 이용내역·할부 내역, 결제 완료 화면을 캡처해서 공유하면 금액·날짜·가게·할부를 찾아 줘요.
+          넣기 전에 한 번 보여 주니까 고치거나 뺄 수 있어요.</div>
+        <div class="group pad"><b>단축어 한 번 만들기</b><ol class="steps">
+          <li>단축어 앱 → <b>＋</b> 새 단축어 → 이름 <b>가계부 캡처</b></li>
+          <li>아래 ⓘ → <b>공유 시트에서 보기</b> 켜기 (받을 것: 이미지)</li>
+          <li>동작 <b>이미지에서 텍스트 추출</b> 추가 (이미지: 단축어 입력)</li>
+          <li>동작 <b>URL</b> 추가 → 시트 주소 붙여넣기</li>
+          <li>동작 <b>URL 콘텐츠 가져오기</b> → POST, JSON<br>
+            token: 토큰 · text: <b>추출된 텍스트</b>(변수) · sender: <b>캡처</b></li>
+          <li>사진 앱에서 캡처 → 공유 → <b>가계부 캡처</b>. 가계부를 열면 확인 창이 떠요.</li></ol></div>
+        <div class="group pad"><b>또는 글자 붙여넣기</b>
+          <div class="sub">사진 앱에서 캡처를 열고 글자를 길게 눌러 <b>모두 선택 → 복사</b>한 뒤 여기에 붙여넣어요.</div>
+          <textarea id="capText" placeholder="여기에 붙여넣기"></textarea>
+          <button class="btn" id="capFind">내역 찾기</button></div>`;
       case 'sample': return `<div class="group pad"><textarea id="sample" placeholder="[Web발신]&#10;신한카드(1234)승인 …"></textarea>
         <div id="sampleOut" class="sub"></div></div>
         <div class="foot">은행·카드 문자나 알림 내용을 붙여넣으면 어떻게 읽히는지 보고 바로 넣을 수 있어요.</div>`;
@@ -864,6 +890,66 @@
     });
   }
 
+  function addManual({ time, amount, cp, inst, n, kind, category, memo }) {
+    kind = kind || 'EXPENSE';
+    const isCard = kind === 'EXPENSE' && (n >= 2 || /카드/.test(inst));
+    const e = {
+      id: S.nextId++, time, amount, direction: kind === 'INCOME' ? 'IN' : 'OUT',
+      institution: inst || '현금', instType: isCard ? 'CARD' : 'UNKNOWN',
+      installment: isCard && n >= 2 && n <= 60 ? n : 0, instSet: isCard, accountHint: null, counterparty: cp,
+      balance: null, isCancel: false, category: category || guess(cp, kind), memo: memo || '',
+      kind, dupOf: null, pairId: null, manual: true, raw: null,
+    };
+    S.entries.push(e);
+    return e;
+  }
+
+  // 캡처에서 찾은 내역 확인: 이미 있는 것 같은 건 체크를 빼 둔다
+  function captureDialog(pasted) {
+    const texts = pasted ? [{ time: Date.now(), text: pasted }] : (S.captures || []);
+    const items = [];
+    for (const c of texts) for (const it of C.parseCapture(c.text, c.time)) items.push(Object.assign({ time: it.time || c.time }, it, { time: it.time || c.time }));
+    const isoOf = t => { const d = new Date(t); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+    const exists = it => S.entries.some(e => e.dupOf == null && e.amount === it.amount && Math.abs(e.time - it.time) < 2 * 86400000);
+    const body = items.length ? items.map((it, k) => {
+      const dup = exists(it), skip = dup || it.cancel;
+      return `<div class="capitem${skip ? ' off' : ''}" data-k="${k}">
+        <label class="capchk"><input type="checkbox" name="use${k}" ${skip ? '' : 'checked'}> 넣기
+          ${dup ? '<span class="sub">· 이미 있는 것 같아요</span>' : it.cancel ? '<span class="sub">· 취소 내역</span>' : ''}</label>
+        <div class="capgrid">
+          <input type="date" name="d${k}" value="${isoOf(it.time)}">
+          <input name="a${k}" inputmode="numeric" value="${it.amount}">
+          <input name="c${k}" placeholder="가게·내용" value="${esc(it.counterparty || '')}">
+          <input name="i${k}" placeholder="결제 수단" value="${esc(it.institution || '')}">
+          <input name="n${k}" inputmode="numeric" placeholder="할부 개월" value="${it.installment || ''}">
+        </div>
+        ${it.dateGuess ? `<div class="sub">${it.round}회차라서 산 날을 ${new Date(it.time).getMonth() + 1}월쯤으로 어림했어요. 정확한 날짜로 고쳐 주세요.</div>` : ''}
+      </div>`;
+    }).join('') : '<div class="sub">금액을 못 찾았어요. 캡처에 금액(원)이 보이는지 확인해 주세요.</div>';
+    const html = `<h2>📸 캡처에서 찾은 내역 ${items.length}건</h2>
+      <div class="sub">날짜 · 금액 · 가게 · 결제 수단 · 할부 개월을 확인하고 넣을 것만 체크하세요.</div>
+      ${body}
+      ${pasted ? '' : '<button class="btn line" data-act="discard">이 캡처 버리기</button>'}
+      <div class="actions"><button value="cancel" formnovalidate>${pasted ? '닫기' : '나중에'}</button><button value="ok">넣기</button></div>`;
+    openDialog(html, form => {
+      let n = 0;
+      items.forEach((it, k) => {
+        if (!form['use' + k].checked) return;
+        const amount = parseInt(form['a' + k].value.replace(/\D/g, ''), 10);
+        if (!amount) return;
+        const [y, m, d] = form['d' + k].value.split('-').map(Number);
+        addManual({ time: y ? new Date(y, m - 1, d, 12).getTime() : it.time, amount, cp: form['c' + k].value.trim(),
+          inst: form['i' + k].value.trim() || '카드', n: parseInt(form['n' + k].value.replace(/\D/g, ''), 10) || 0, memo: '캡처' });
+        n++;
+      });
+      if (!pasted) S.captures = [];
+      save(); render();
+      toast(n ? `${n}건 넣었어요` : '넣은 내역이 없어요');
+    }, act => {
+      if (act === 'discard') { S.captures = []; save(); render(); toast('캡처를 버렸어요'); }
+    });
+  }
+
   function addDialog() {
     const today = new Date(); const iso = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     const html = `<h2>직접 넣기</h2>
@@ -883,16 +969,8 @@
       const [y, m, d] = form.date.value.split('-').map(Number);
       const isToday = form.date.value === iso;
       const t = isToday ? Date.now() : new Date(y, m - 1, d, 12).getTime();
-      const cp = form.cp.value.trim(), instName = form.inst.value.trim() || '현금';
-      const n = parseInt(form.instn.value.replace(/\D/g, ''), 10) || 0;
-      const isCard = kind === 'EXPENSE' && (n >= 2 || /카드/.test(instName));
-      S.entries.push({
-        id: S.nextId++, time: t, amount, direction: kind === 'INCOME' ? 'IN' : 'OUT',
-        institution: instName, instType: isCard ? 'CARD' : 'UNKNOWN',
-        installment: isCard && n >= 2 && n <= 60 ? n : 0, instSet: isCard, accountHint: null, counterparty: cp,
-        balance: null, isCancel: false, category: val('category') || guess(cp, kind), memo: form.memo.value.trim(),
-        kind, dupOf: null, pairId: null, manual: true, raw: null,
-      });
+      addManual({ time: t, amount, cp: form.cp.value.trim(), inst: form.inst.value.trim() || '현금',
+        n: parseInt(form.instn.value.replace(/\D/g, ''), 10) || 0, kind, category: val('category'), memo: form.memo.value.trim() });
       save(); render();
     }, () => {});
   }
@@ -943,6 +1021,12 @@
     if (ck) { catKind = ck.dataset.catkind; render(); return; }
     const cd = t.closest('[data-catdel]');
     if (cd) { deleteCategory(cd.dataset.catdel); return; }
+    if (t.closest('[data-capreview]')) { captureDialog(); return; }
+    if (t.closest('#capFind')) {
+      const txt = ($('#capText') || {}).value || '';
+      if (!txt.trim()) { toast('캡처에서 복사한 글자를 붙여넣어 주세요'); return; }
+      captureDialog(txt); return;
+    }
     const go = t.closest('[data-go]');
     if (go) { tab = go.dataset.go; setSub = go.dataset.go === 'settings' ? 'sheet' : null; render(); return; }
     const item = t.closest('.item');

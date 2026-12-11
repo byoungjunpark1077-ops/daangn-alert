@@ -263,3 +263,21 @@ test('할부 개월 수', () => {
   assert.equal(r.installment, undefined);
   assert.equal(C.installmentOf('할부(03)'), 3);
 });
+
+test('캡처 글자에서 여러 건 찾기', () => {
+  const now = new Date(2026, 11, 11, 15).getTime();
+  const day = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+  let r = C.parseCapture('현대카드\n이용내역\n12.08 (월)\n씨유CU봉선무등점\n7,600원\n일시불\n12.05 (금)\n애플스토어\n1,200,000원\n10개월 할부\n12.03\n스타벅스 4,500원', now);
+  assert.deepEqual(r.map(x => [x.amount, day(x.time), x.counterparty, x.installment]),
+    [[7600, '12/8', '씨유CU봉선무등점', 0], [1200000, '12/5', '애플스토어', 10], [4500, '12/3', '스타벅스', 0]]);
+  assert.equal(r[0].institution, '현대카드');
+  r = C.parseCapture('할부 이용내역\n노트북 구매\n2026.10.02\n1,200,000원\n10개월 중 3회차\n이번달 결제 120,000원\n남은금액 840,000원', now);
+  assert.deepEqual(r.map(x => [x.amount, day(x.time), x.counterparty, x.installment, x.round]), [[1200000, '10/2', '노트북 구매', 10, 3]]);
+  r = C.parseCapture('신한카드\n할부 진행 내역\n삼성전자\n2,400,000원\n3/12회\n하이마트\n600,000원\n2/6회', now);
+  assert.deepEqual(r.map(x => [x.counterparty, x.installment, x.round, day(x.time), x.dateGuess]),
+    [['삼성전자', 12, 3, '10/11', true], ['하이마트', 6, 2, '11/11', true]]);
+  r = C.parseCapture('오후 3:12\n카카오페이\n쿠팡\n-32,900원\n12월 9일 21:04\n배달의민족\n-18,000원\n12월 8일 19:30', now);
+  assert.deepEqual(r.map(x => [x.amount, day(x.time), x.counterparty]), [[32900, '12/9', '쿠팡'], [18000, '12/8', '배달의민족']]);
+  r = C.parseCapture('결제 완료\n가맹점 무등식당\n결제금액 15,000원\n일시불\n2026년 12월 10일 12:31', now);
+  assert.deepEqual(r.map(x => [x.amount, day(x.time), x.counterparty]), [[15000, '12/10', '무등식당']]);
+});

@@ -70,6 +70,7 @@ function doPost(e) {
 }
 
 function isCardPay_(sender, text) {
+  if (/^캡처/.test(sender)) return false;
   const t = sender + ' ' + text;
   if (/예정|청구|명세서|광고|한도|거절|인증번호/.test(t)) return false;
   if (!/\d원|[A-Z]{3}\s*\d|\d\s*(달러|유로|엔|위안)/.test(t)) return false;
