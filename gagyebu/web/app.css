@@ -140,3 +140,4 @@ input.num { width: 72px; text-align: right; display: inline-block; padding: 6px 
 .row2.inst { gap: 8px; margin: 6px 0; }
 .row2.inst span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row2.inst b { white-space: nowrap; }
+.capbtn { display: block; text-align: center; margin: 4px 0 10px; cursor: pointer; }

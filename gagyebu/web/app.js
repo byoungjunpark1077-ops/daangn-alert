@@ -633,7 +633,7 @@
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.27';
+  const APP_VERSION = '1.28';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -728,9 +728,12 @@
         <div class="foot">문자로 받는 은행·카드는 <b>메시지</b> 자동화에 "내용 포함: 신한"처럼 넣고 같은 동작을 쓰면 돼요 (sender 필드는 없어도 돼요).</div>`;
       case 'home': return `<div class="group pad"><div class="sub">사파리에서 이 페이지를 열고 아래 <b>공유(□↑) → 홈 화면에 추가</b>.
         홈 화면 아이콘으로 열어야 데이터가 지워지지 않고, 알림도 받을 수 있어요.</div></div>`;
-      case 'capture': return `<div class="foot">카드 앱의 이용내역·할부 내역, 결제 완료 화면을 캡처해서 공유하면 금액·날짜·가게·할부를 찾아 줘요.
+      case 'capture': return `<div class="foot">카드 앱의 이용내역·할부 내역(명세서), 결제 완료 화면을 캡처해서 넣으면 금액·날짜·가게·할부를 찾아 줘요.
           넣기 전에 한 번 보여 주니까 고치거나 뺄 수 있어요.</div>
-        <div class="group pad"><b>단축어 한 번 만들기</b><ol class="steps">
+        <div class="group pad"><label class="btn capbtn">📸 사진 고르기 (여러 장 가능)<input type="file" class="capfile" accept="image/*" multiple hidden></label>
+          <div class="sub">휴대폰 안에서 바로 읽어요. 사진은 어디에도 올라가지 않아요. 처음 한 번은 읽기 파일(약 5MB)을 받느라 조금 걸려요.
+            전체 화면 오른쪽 아래 <b>＋</b> → <b>캡처 사진으로 넣기</b>로도 할 수 있어요.</div></div>
+        <div class="group pad"><b>단축어로 보내기 (사진 앱에서 공유)</b><ol class="steps">
           <li>단축어 앱 → <b>＋</b> 새 단축어 → 이름 <b>가계부 캡처</b></li>
           <li>아래 ⓘ → <b>공유 시트에서 보기</b> 켜기 (받을 것: 이미지)</li>
           <li>동작 <b>이미지에서 텍스트 추출</b> 추가 (이미지: 단축어 입력)</li>
@@ -905,10 +908,56 @@
   }
 
   // 캡처에서 찾은 내역 확인: 이미 있는 것 같은 건 체크를 빼 둔다
+  // 앱 안에서 사진 글자 읽기 (Tesseract, 파일은 ocr/ 폴더에 같이 올라가 있음. 처음 한 번 약 5MB 받음)
+  let ocrWorker = null;
+  function loadScript(src) {
+    return new Promise((ok, bad) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = () => bad(new Error('파일을 못 받았어요')); document.head.appendChild(el); });
+  }
+  function busy(msg) { const t = $('#toast'); clearTimeout(toastTimer); t.textContent = msg; t.classList.add('show'); }
+  async function ocrImages(files) {
+    if (!window.Tesseract) await loadScript('ocr/tesseract.min.js');
+    const base = new URL('ocr/', location.href).href;
+    let label = '';
+    if (!ocrWorker) {
+      busy('글자 읽기 준비 중… (처음 한 번은 조금 걸려요)');
+      ocrWorker = await Tesseract.createWorker('kor', 1, {
+        workerPath: base + 'worker.min.js', corePath: base, langPath: base, gzip: true,
+        logger: m => { if (m.status === 'recognizing text') busy(`${label} 글자 읽는 중… ${Math.round(m.progress * 100)}%`); },
+      });
+    }
+    const out = [];
+    for (let i = 0; i < files.length; i++) {
+      label = files.length > 1 ? `${i + 1}/${files.length}장` : '';
+      busy(`${label} 글자 읽는 중…`);
+      const { data } = await ocrWorker.recognize(files[i]);
+      out.push({ time: Date.now(), text: data.text });
+    }
+    return out;
+  }
+  async function captureFromFiles(files) {
+    if (!files || !files.length) return;
+    if ($('#dlg').open) $('#dlg').close();
+    try {
+      const texts = await ocrImages([...files]);
+      $('#toast').classList.remove('show');
+      captureDialog(texts);
+    } catch (e) {
+      toast('사진 글자를 못 읽었어요: ' + (e && e.message || e));
+    }
+  }
+
   function captureDialog(pasted) {
-    const texts = pasted ? [{ time: Date.now(), text: pasted }] : (S.captures || []);
+    const texts = Array.isArray(pasted) ? pasted : pasted ? [{ time: Date.now(), text: pasted }] : (S.captures || []);
     const items = [];
-    for (const c of texts) for (const it of C.parseCapture(c.text, c.time)) items.push(Object.assign({ time: it.time || c.time }, it, { time: it.time || c.time }));
+    for (const c of texts) for (const it of C.parseCapture(c.text, c.time)) items.push(Object.assign({}, it, { time: it.time || c.time }));
+    // 목록 캡처(어림 금액)와 상세 캡처(정확한 거래금액)에 같은 건이 있으면 정확한 쪽만 남긴다
+    const sameDay = (a, b) => new Date(a.time).toDateString() === new Date(b.time).toDateString();
+    const close = (a, b) => Math.abs(a.amount - b.amount) <= Math.max(1000, b.amount * 0.01);
+    for (let i = items.length - 1; i >= 0; i--) {
+      const a = items[i];
+      const better = b => (a.monthly && !b.monthly) || (!a.monthly === !b.monthly && items.indexOf(b) < i);   // 정확한 쪽, 같으면 먼저 나온 쪽
+      if (items.some((b, j) => j !== i && sameDay(a, b) && close(a, b) && better(b))) items.splice(i, 1);
+    }
     const isoOf = t => { const d = new Date(t); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
     const exists = it => S.entries.some(e => e.dupOf == null && Math.abs(e.time - it.time) < 2 * 86400000 &&
       Math.abs(e.amount - it.amount) <= Math.max(1000, it.amount * 0.01));
@@ -957,6 +1006,7 @@
   function addDialog() {
     const today = new Date(); const iso = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     const html = `<h2>직접 넣기</h2>
+      <label class="btn line capbtn">📸 캡처 사진으로 넣기<input type="file" class="capfile" accept="image/*" multiple hidden></label>
       <div><label>날짜</label><input type="date" name="date" value="${iso}"></div>
       <div><label>금액</label><input name="amount" inputmode="numeric" placeholder="0"></div>
       <div><label>내용</label><input name="cp"></div>
@@ -1073,6 +1123,10 @@
         S.entries = []; S.seen = {}; S.logs = []; S.lastRow = 0; S.nextId = 1; save(); sync({ loud: true });
         break;
     }
+  });
+
+  document.addEventListener('change', ev => {
+    if (ev.target.matches && ev.target.matches('.capfile')) { const f = [...ev.target.files]; ev.target.value = ''; captureFromFiles(f); }
   });
 
   document.addEventListener('input', ev => {

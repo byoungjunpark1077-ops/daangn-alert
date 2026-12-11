@@ -384,7 +384,9 @@
   }
   function parseCapture(text, now) {
     now = now || Date.now();
-    let lines = String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    // 글자 인식이 자주 틀리는 것 바로잡기: '알부(2/3)' → '할부(2/3)'
+    text = String(text || '').replace(/[알활할]\s?부\s*\(/g, '할부(').replace(/[ㆍ•·]/g, ' · ');
+    let lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     // 상세 화면(거래일·거래구분·거래금액·결제금액…)이면 그 한 건만: 뒤에 비친 목록은 버린다
     const hd = lines.findIndex(l => /상세\s*이용\s*내역|상세\s*내역/.test(l));
     if (hd >= 0 || lines.some(l => /^(거래|이용|승인)\s*금액/.test(l))) {

@@ -297,3 +297,12 @@ test('캡처: 카드 명세서 할부 목록과 상세 화면 (실제 화면 글
   assert.deepEqual(r.map(x => [x.counterparty, day(x.time), x.amount, x.installment, x.round]), [['연세고운미소치과의원', '12/7', 470000, 3, 2]]);
   assert.equal(C.installmentOf('할부(2/3)'), 3);
 });
+
+test('캡처: 글자 인식이 틀린 할부 표기도 읽기 (앱 안 인식 결과)', () => {
+  const now = new Date(2026, 11, 11, 15).getTime();
+  const t = '<_ 이용대금명세서                      0\n이용내역\n\n전체    일시불  [일부 ]\n\n크로스핏518봉선                   153,300원\n2026.10.15 ㆍ 본인009?* ㆍ 할부(3/3)\n\n' +
+    '네이버페이                          36,900원\n2026.11.10 ㆍ 본인009?* ㆍ 알부(2/3)\n\n이마트 광주점                                                          29,900원\n2026.12.03 ㆍ 본인009?* ㆍ 알부(2/3)\n\n꼭! 알아두세요\n\n이용안내                               스';
+  const r = C.parseCapture(t, now);
+  assert.deepEqual(r.map(x => [x.counterparty, x.monthly, x.installment, x.round]),
+    [['크로스핏518봉선', 153300, 3, 3], ['네이버페이', 36900, 3, 2], ['이마트 광주점', 29900, 3, 2]]);
+});
