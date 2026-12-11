@@ -108,6 +108,8 @@
   function installmentOf(text) {
     const t = String(text || '');
     if (/일시불/.test(t)) return 0;
+    const rn = /할부\s*\(\s*\d{1,2}\s*\/\s*(\d{1,2})\s*\)/.exec(t);    // 명세서 '할부(2/3)' → 3개월
+    if (rn) { const n = parseInt(rn[1], 10); return n >= 2 && n <= 60 ? n : 0; }
     const m = /할부\s*\(?\s*0?(\d{1,2})\s*(?:개월)?/.exec(t) || /(\d{1,2})\s*개월/.exec(t);
     const n = m ? parseInt(m[1], 10) : 0;
     return n >= 2 && n <= 60 ? n : 0;
@@ -364,16 +366,41 @@
   function capName(line) {
     let t = line.replace(CAP_AMT, ' ').replace(/(20\d{2}|\d{2})?\s*[.\/-]?\s*\d{1,2}\s*[.\/]\s*\d{1,2}(\s*\(?[월화수목금토일]\)?)?/g, ' ')
       .replace(/\d{1,2}\s*:\s*\d{2}(\s*:\s*\d{2})?/g, ' ').replace(/\d{1,2}\s*월\s*\d{1,2}\s*일/g, ' ')
-      .replace(/무이자|일시불|할부\s*\(?\s*\d{0,2}\s*(?:개월)?\)?|\(?\d{1,2}\s*개월\)?|승인|결제|완료|원$/g, ' ').replace(/\s+/g, ' ').trim();
+      .replace(/(?:본인|가족)\s*\d*\**|·|•/g, ' ').replace(/무이자|일시불|할부\s*\(?\s*\d{0,2}\s*(?:개월)?\)?|\(?\d{1,2}\s*개월\)?|승인|결제|완료/g, ' ').replace(/\s+/g, ' ').trim();
     t = t.replace(/^(?:가맹점명?|사용처|이용처|상호명?|거래처|결제처)\s*[:：]?\s*/, '');
-    if (/회차|개월|\d\s*\/\s*\d+\s*회|^중\b/.test(line)) return '';
+    if (/회차|개월|\d\s*\/\s*\d+\s*회|^중\b|할부\s*\(\s*\d+\s*\//.test(line)) return '';
     if (!/[가-힣A-Za-z]{2,}/.test(t) || CAP_NOT_NAME.test(t) || t.length > 30) return '';
-    if (findInstitution(t) && findInstitution(t).name.replace(/카드|은행/, '').length >= t.replace(/카드|은행|\s/g, '').length) return '';
+    const fi = findInstitution(t);
+    if (fi && fi.type !== PAY && fi.name.replace(/카드|은행/, '').length >= t.replace(/카드|은행|\s/g, '').length) return '';
     return t;
+  }
+  function capInst(lines) {
+    // 화면 제목 쪽(첫 금액 바로 위 가게 이름 줄은 빼고)에 있는 이름만 결제 수단으로 본다
+    const first = lines.findIndex(l => { const m = CAP_AMT.exec(l); return m && (m[2] || /,/.test(m[1])); });
+    const head = findInstitution(lines.slice(0, Math.min(4, Math.max(0, (first < 0 ? lines.length : first) - 1))).join(' '));
+    if (head) return head;
+    for (const l of lines) { const i = findInstitution(l); if (i && (i.type === CARD || i.type === BANK)) return i; }
+    return null;
   }
   function parseCapture(text, now) {
     now = now || Date.now();
-    const lines = String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    let lines = String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    // 상세 화면(거래일·거래구분·거래금액·결제금액…)이면 그 한 건만: 뒤에 비친 목록은 버린다
+    const hd = lines.findIndex(l => /상세\s*이용\s*내역|상세\s*내역/.test(l));
+    if (hd >= 0 || lines.some(l => /^(거래|이용|승인)\s*금액/.test(l))) {
+      const sec = hd >= 0 ? lines.slice(hd + 1) : lines;
+      const amts = sec.filter(l => !/잔액/.test(l)).map(l => CAP_AMT.exec(l)).filter(m => m && (m[2] || /,/.test(m[1]))).map(m => parseInt(m[1].replace(/,/g, ''), 10));
+      if (amts.length) {
+        const all = sec.join('\n');
+        let time = null; for (const l of sec) { time = capDate(l, now); if (time) break; }
+        const rn = /할부\s*\(\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*\)/.exec(all);
+        const months = rn ? +rn[2] : installmentOf(all);
+        let name = ''; for (const l of sec) { if (/^(거래|이용|승인|결제)/.test(l)) continue; name = capName(l); if (name) break; }
+        const inst = capInst(lines);
+        return [{ amount: Math.max(...amts), monthly: 0, time, dateGuess: false, counterparty: name, installment: months >= 2 ? months : 0,
+          round: rn ? +rn[1] : 0, institution: inst ? inst.name : '', cancel: /취소/.test(all) }];
+      }
+    }
     const anchors = [];
     lines.forEach((l, i) => {
       const m = CAP_AMT.exec(l);
@@ -383,7 +410,7 @@
       const v = parseInt(m[1].replace(/,/g, ''), 10);
       if (v >= 100) anchors.push({ i, v });
     });
-    const inst = findInstitution(text);
+    const inst = capInst(lines);
     const isDate = l => capDate(l, now) != null;
     // 목록 모양: 날짜가 각 건의 맨 위에 있는지(카드 앱), 금액 아래에 있는지(페이 앱)
     const dateTop = anchors.length > 0 && lines.slice(Math.max(0, anchors[0].i - 3), anchors[0].i).some(isDate);
@@ -411,14 +438,18 @@
       let months = installmentOf(own), round = 0, m;
       if (!months && !/일시불/.test(own)) months = installmentOf(before.join('\n'));
       const all = [own, ...before].join('\n');
-      if ((m = /(\d{1,2})\s*\/\s*(\d{1,2})\s*회/.exec(all))) { round = +m[1]; months = months || +m[2]; }
+      let statement = false;
+      if ((m = /할부\s*\(\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*\)/.exec(all))) { round = +m[1]; months = +m[2]; statement = true; }
+      else if ((m = /(\d{1,2})\s*\/\s*(\d{1,2})\s*회/.exec(all))) { round = +m[1]; months = months || +m[2]; }
       else if ((m = /(\d{1,2})\s*회차/.exec(all))) round = +m[1];
       let dateGuess = false;
       if (round && !time) { const d = new Date(now); time = new Date(d.getFullYear(), d.getMonth() - (round - 1), d.getDate(), 12).getTime(); dateGuess = true; }
       let name = capName(lines[a.i]);
       for (const l of before) { if (name) break; name = capName(l); }
       for (const l of after) { if (name) break; name = capName(l); }
-      return { amount: a.v, time, dateGuess, counterparty: name, installment: months >= 2 ? months : 0, round,
+      // 명세서 목록의 할부 금액은 이번 달 낼 돈이라 전체 금액은 개월 수를 곱해 어림 (상세 화면의 거래금액이 정확)
+      const monthly = statement && months >= 2 ? a.v : 0;
+      return { amount: monthly ? a.v * months : a.v, monthly, time, dateGuess, counterparty: name, installment: months >= 2 ? months : 0, round,
         institution: inst ? inst.name : '', cancel: /취소/.test(lines[a.i]) };
     });
   }

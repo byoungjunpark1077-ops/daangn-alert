@@ -541,7 +541,7 @@
       h += `<div class="card"><div class="sub">할부 · 이번 결제기간에 낼 할부금</div>
         <div class="big">${won(monthSum)}</div>
         <div class="sub">${ins.length}건 진행 중 · 남은 할부금 ${won(ins.reduce((s, x) => s + x.left, 0))}</div><hr>
-        ${ins.map(x => `<div class="row2"><span>${esc(x.c.counterparty || x.e.counterparty || x.c.institution)}
+        ${ins.map(x => `<div class="row2 inst"><span>${esc(x.c.counterparty || x.e.counterparty || x.c.institution)}
           <small class="muted">${x.k}/${x.n}회 · ${won(x.e.amount)}</small></span><b>${won(x.monthly)}</b></div>`).join('')}
         <div class="sub" style="margin-top:8px">위 누적 사용에는 할부도 산 날 전액으로 들어가요. 회차는 산 날의 결제기간을 1회로 셌어요.</div>
       </div>`;
@@ -633,7 +633,7 @@
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.26';
+  const APP_VERSION = '1.27';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -910,7 +910,9 @@
     const items = [];
     for (const c of texts) for (const it of C.parseCapture(c.text, c.time)) items.push(Object.assign({ time: it.time || c.time }, it, { time: it.time || c.time }));
     const isoOf = t => { const d = new Date(t); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
-    const exists = it => S.entries.some(e => e.dupOf == null && e.amount === it.amount && Math.abs(e.time - it.time) < 2 * 86400000);
+    const exists = it => S.entries.some(e => e.dupOf == null && Math.abs(e.time - it.time) < 2 * 86400000 &&
+      Math.abs(e.amount - it.amount) <= Math.max(1000, it.amount * 0.01));
+    const lastInst = S.settings.capInst || '';
     const body = items.length ? items.map((it, k) => {
       const dup = exists(it), skip = dup || it.cancel;
       return `<div class="capitem${skip ? ' off' : ''}" data-k="${k}">
@@ -920,9 +922,10 @@
           <input type="date" name="d${k}" value="${isoOf(it.time)}">
           <input name="a${k}" inputmode="numeric" value="${it.amount}">
           <input name="c${k}" placeholder="가게·내용" value="${esc(it.counterparty || '')}">
-          <input name="i${k}" placeholder="결제 수단" value="${esc(it.institution || '')}">
+          <input name="i${k}" placeholder="결제 수단 (예: 신한카드)" value="${esc(it.institution || lastInst)}">
           <input name="n${k}" inputmode="numeric" placeholder="할부 개월" value="${it.installment || ''}">
         </div>
+        ${it.monthly ? `<div class="sub">명세서에 보이는 건 이번 달 낼 돈 ${won(it.monthly)}이라 × ${it.installment}개월로 전체 금액을 어림했어요. 상세 화면의 <b>거래금액</b>으로 고치면 정확해요.</div>` : ''}
         ${it.dateGuess ? `<div class="sub">${it.round}회차라서 산 날을 ${new Date(it.time).getMonth() + 1}월쯤으로 어림했어요. 정확한 날짜로 고쳐 주세요.</div>` : ''}
       </div>`;
     }).join('') : '<div class="sub">금액을 못 찾았어요. 캡처에 금액(원)이 보이는지 확인해 주세요.</div>';
@@ -938,6 +941,7 @@
         const amount = parseInt(form['a' + k].value.replace(/\D/g, ''), 10);
         if (!amount) return;
         const [y, m, d] = form['d' + k].value.split('-').map(Number);
+        if (form['i' + k].value.trim()) S.settings.capInst = form['i' + k].value.trim();
         addManual({ time: y ? new Date(y, m - 1, d, 12).getTime() : it.time, amount, cp: form['c' + k].value.trim(),
           inst: form['i' + k].value.trim() || '카드', n: parseInt(form['n' + k].value.replace(/\D/g, ''), 10) || 0, memo: '캡처' });
         n++;

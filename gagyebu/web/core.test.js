@@ -281,3 +281,19 @@ test('캡처 글자에서 여러 건 찾기', () => {
   r = C.parseCapture('결제 완료\n가맹점 무등식당\n결제금액 15,000원\n일시불\n2026년 12월 10일 12:31', now);
   assert.deepEqual(r.map(x => [x.amount, day(x.time), x.counterparty]), [[15000, '12/10', '무등식당']]);
 });
+
+test('캡처: 카드 명세서 할부 목록과 상세 화면 (실제 화면 글자)', () => {
+  const now = new Date(2026, 11, 11, 15).getTime();
+  const day = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+  const list = '11:44\n이용대금명세서\n이용내역\n전체\n일시불\n할부\n크로스핏STB봉선\n153,300원\n2026.10.15 · 본인009* · 할부(3/3)\n' +
+    '네이버페이\n36,900원\n2026.11.10 · 본인009* · 할부(2/3)\n연세고운미소치과의원\n156,600원\n2026.12.07 · 본인009* · 할부(2/3)\n꼭! 알아두세요\n이용안내';
+  let r = C.parseCapture(list, now);
+  assert.deepEqual(r.map(x => [x.counterparty, day(x.time), x.monthly, x.installment, x.round]),
+    [['크로스핏STB봉선', '10/15', 153300, 3, 3], ['네이버페이', '11/10', 36900, 3, 2], ['연세고운미소치과의원', '12/7', 156600, 3, 2]]);
+  assert.equal(r[0].amount, 459900);
+  const detail = '이용대금명세서\n이용내역\n크로스핏STB봉선\n153,300원\n2026.10.15 · 본인009* · 할부(3/3)\n상세 이용내역\n연세고운미소치과의원\n156,600원\n' +
+    '거래일\n2026.12.07\n거래구분\n할부(2/3)\n거래금액\n470,000원\n결제금액\n156,600원\n결제 후 잔액\n156,600원\n이용카드\n본인009*\n확인';
+  r = C.parseCapture(detail, now);
+  assert.deepEqual(r.map(x => [x.counterparty, day(x.time), x.amount, x.installment, x.round]), [['연세고운미소치과의원', '12/7', 470000, 3, 2]]);
+  assert.equal(C.installmentOf('할부(2/3)'), 3);
+});
