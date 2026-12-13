@@ -249,3 +249,54 @@ ${JSON.stringify(data)}
 8. 머신은 한 단계 올릴 때 무게 차이가 비율로 큰 경우가 많습니다(예: 20kg에서 25kg). 그럴 땐 증량하면서 목표 횟수를 범위 하한 쪽으로 낮춰 주세요.`;
   return ask({ apiKey, schema: TODAY_SCHEMA, prompt, effort: 'low' });
 }
+
+const ORDER_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['note', 'order'],
+  properties: {
+    note: { type: 'string', description: '이 순서로 정한 이유를 한두 문장으로' },
+    order: {
+      type: 'array',
+      description: '입력된 종목 전부를 할 순서대로. 하나도 빼거나 더하지 말 것',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['exerciseId', 'reason'],
+        properties: {
+          exerciseId: { type: 'string', description: '입력 JSON의 id 그대로' },
+          reason: { type: 'string', description: '이 자리에 둔 이유, 짧게' },
+        },
+      },
+    },
+  },
+};
+
+// 운동일 종목 순서 정하기
+export async function orderDay({ apiKey, profile, day }) {
+  const data = day.exercises.map((e) => ({
+    id: e.id, exercise: exInfo(e), type: e.type === 'isolation' ? '단관절' : '다관절',
+    prescription: `${e.sets}세트 × ${e.repMin}–${e.repMax}회`, weight: e.weight == null ? null : `${e.weight}kg`,
+  }));
+  const prompt = `${profileText(profile)}
+
+운동일: ${dayInfo(day, profile)}
+이 날 할 종목(지금 적힌 순서):
+${JSON.stringify(data)}
+
+이 종목들을 한 번의 운동에서 할 가장 좋은 순서로 정해 주세요. 종목을 빼거나 더하지 말고 순서만 정합니다.
+기준:
+- 운동일 목표의 핵심 종목(가장 무겁고 여러 관절을 쓰는 것)을 힘이 가장 많을 때인 앞쪽에. 근력 목표면 특히 그렇습니다.
+- 다관절 → 한 다리·한 팔 운동 → 단관절 순서가 기본.
+- 같은 근육을 먼저 지치게 해서 뒤의 핵심 종목을 망치지 않게 (예: 삼두·어깨 단관절은 프레스 뒤로).
+- 비슷한 동작이 여러 개면 방향을 섞어서 (예: 수직 당기기와 수평 당기기를 번갈아).
+- 메모(부상, 한 팔 기준 등)가 있으면 반영.`;
+  const out = await ask({ apiKey, schema: ORDER_SCHEMA, prompt, effort: 'low' });
+  // 빠지거나 중복·없는 id가 있어도 종목이 사라지지 않게 정리
+  const ids = new Set(day.exercises.map((e) => e.id));
+  const seen = new Set();
+  const order = [];
+  for (const o of out.order) if (ids.has(o.exerciseId) && !seen.has(o.exerciseId)) { seen.add(o.exerciseId); order.push(o); }
+  for (const e of day.exercises) if (!seen.has(e.id)) order.push({ exerciseId: e.id, reason: '' });
+  return { note: out.note, order };
+}

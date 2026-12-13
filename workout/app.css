@@ -233,3 +233,9 @@ legend { font-weight: 700; margin-bottom: 8px; font-size: 15px; }
   background: var(--ink); color: var(--card); padding: 10px 16px; border-radius: 99px; font-size: 14px; transition: .25s; max-width: 90vw;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* 순서 */
+.ord { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-right: 6px; border-radius: 99px; background: var(--bg); font-size: 12px; color: var(--ink2); vertical-align: 1px; }
+.why { display: block; font-size: 12px; color: var(--accent); margin: 2px 0 1px; }
+.notice .btn.tiny { margin-left: 6px; }
+.day .btns { margin-top: 8px; }

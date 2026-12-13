@@ -2,7 +2,7 @@ import {
   GOALS, LEVELS, LIBRARY, EQUIPMENT, SPLITS, FEEL, feelToRpe, feelOf, effortTxt, uid, roundTo, makeExercise, templateProgram, dayGoal,
   decide, suggestReps, deloadPlan, deloadDue, e1rm, sessionVolume,
 } from './engine.js';
-import { generateProgram, reviewTraining, planToday } from './ai.js';
+import { generateProgram, reviewTraining, planToday, orderDay } from './ai.js';
 
 /* ---------- 저장소 ---------- */
 const K = 'wk.';
@@ -485,12 +485,15 @@ function viewProgram() {
       <section class="card day" data-di="${di}">
         <button class="day-head as-btn" data-act="edit-day"><h3>${esc(d.name)} <span class="goal-tag">${GOALS[dayGoal(d, S.profile)].label}</span></h3><span class="muted small">설정 ›</span></button>
         ${d.memo ? `<p class="muted small">${esc(d.memo)}</p>` : ''}
+        ${S.busy === 'order:' + d.id ? '<div class="notice ai">✨ AI가 순서를 정하는 중…</div>' : ''}
+        ${d.orderNote ? `<div class="notice ai small">✨ ${esc(d.orderNote)} ${d.prevOrder ? '<button class="btn tiny" data-act="undo-order">되돌리기</button>' : ''}</div>` : ''}
         ${d.exercises.map((ex, xi) => `
           <button class="plan-row as-btn" data-act="edit-ex" data-xi="${xi}">
-            <div><b>${esc(ex.name)}</b> <span class="eq">${eqLabel(ex.eq)}</span><small>${ex.sets}×${ex.repMin}–${ex.repMax} · ${effortTxt(ex.rpe)} · +${ex.inc}kg씩${ex.memo ? ` · ${esc(ex.memo)}` : ''}</small></div>
+            <div><b><span class="ord">${xi + 1}</span>${esc(ex.name)}</b> <span class="eq">${eqLabel(ex.eq)}</span>${d.orderReasons?.[ex.id] ? `<small class="why">↳ ${esc(d.orderReasons[ex.id])}</small>` : ''}<small>${ex.sets}×${ex.repMin}–${ex.repMax} · ${effortTxt(ex.rpe)} · +${ex.inc}kg씩${ex.memo ? ` · ${esc(ex.memo)}` : ''}</small></div>
             <div class="w">${ex.weight == null ? '<span class="tag">무게 찾기</span>' : kg(ex.weight)}</div>
           </button>`).join('')}
-        <button class="btn tiny" data-act="add-ex">+ 종목 추가</button>
+        <div class="btns"><button class="btn tiny" data-act="add-ex">+ 종목 추가</button>
+          ${d.exercises.length > 1 ? `<button class="btn tiny" data-act="order-day" ${S.busy ? 'disabled' : ''}>✨ 순서 정하기</button>` : ''}</div>
       </section>`).join('')}
     <div class="btns col">
       <button class="btn" data-act="add-day">+ 운동일 추가</button>
@@ -537,6 +540,12 @@ function editDay(di) {
   });
 }
 
+// 종목을 넣으면 AI 키가 있을 때 순서를 바로 정함
+function afterAdd(day) {
+  if (S.apiKey && day.exercises.length > 1) reorderDay(day.id);
+  else toast(day.exercises.length > 1 ? "추가했어요. '순서 정하기'로 순서를 정리할 수 있어요" : '추가했어요');
+}
+
 function editExercise(di, xi) {
   const day = S.program.days[di];
   const goal = dayGoal(day, S.profile);
@@ -555,13 +564,13 @@ function editExercise(di, xi) {
       <div class="btns"><button class="btn" data-close>닫기</button></div>`, (m, close) => {
       m.addEventListener('click', (e) => {
         const id = e.target.closest('[data-lib]')?.dataset.lib; if (!id) return;
-        day.exercises.push(makeExercise(id, S.profile, {}, goal)); persist(); close(); render(); toast('추가했어요');
+        day.exercises.push(makeExercise(id, S.profile, {}, goal)); persist(); close(); render(); afterAdd(day);
       });
       m.querySelector('#custom-add').onclick = () => {
         const name = m.querySelector('#c-name').value.trim(); if (!name) return toast('종목 이름을 적어 주세요');
         const eq = m.querySelector('#c-eq').value;
         day.exercises.push(makeExercise({ name, type: m.querySelector('#c-type').value, eq, inc: EQUIPMENT[eq].step }, S.profile, { memo: m.querySelector('#c-memo').value.trim() }, goal));
-        persist(); close(); render(); toast('추가했어요');
+        persist(); close(); render(); afterAdd(day);
       };
     });
     return;
@@ -609,9 +618,47 @@ function editExercise(di, xi) {
     m.querySelectorAll('[data-move]').forEach((b) => b.onclick = () => {
       const list = day.exercises; const to = xi + Number(b.dataset.move);
       if (to < 0 || to >= list.length) return;
-      [list[xi], list[to]] = [list[to], list[xi]]; persist(); close(); render();
+      [list[xi], list[to]] = [list[to], list[xi]]; day.orderNote = ''; day.orderReasons = {}; day.prevOrder = null; persist(); close(); render();
     });
   });
+}
+
+// 종목 순서 정하기: 키가 있으면 AI, 없으면 규칙(다관절 먼저, 단관절 나중)
+async function reorderDay(dayId) {
+  const day = findDay(dayId); if (!day || day.exercises.length < 2) return;
+  const before = day.exercises.map((e) => e.id);
+  if (!S.apiKey) {
+    const rank = (e) => (e.type === 'isolation' ? 1 : 0);
+    day.exercises = day.exercises.map((e, i) => [e, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((x) => x[0]);
+    day.prevOrder = before;
+    day.orderNote = '여러 관절을 쓰는 종목을 앞에, 한 관절만 쓰는 종목을 뒤로 정리했어요. (AI 키를 넣으면 AI가 더 자세히 정해 줘요)';
+    day.orderReasons = {};
+    persist(); render(); return;
+  }
+  S.busy = 'order:' + dayId; render();
+  try {
+    const out = await orderDay({ apiKey: S.apiKey, profile: S.profile, day });
+    const d = findDay(dayId);
+    if (d) {
+      const byId = new Map(d.exercises.map((e) => [e.id, e]));
+      d.exercises = out.order.map((o) => byId.get(o.exerciseId)).filter(Boolean);
+      for (const e of byId.values()) if (!d.exercises.includes(e)) d.exercises.push(e); // 그 사이 추가된 종목 보존
+      d.prevOrder = before;
+      d.orderNote = out.note;
+      d.orderReasons = Object.fromEntries(out.order.filter((o) => o.reason).map((o) => [o.exerciseId, o.reason]));
+      persist(); toast('AI가 순서를 정했어요');
+    }
+  } catch (err) { toast(`순서 정하기 실패: ${err.message}`); }
+  S.busy = null; render();
+}
+
+function undoOrder(dayId) {
+  const d = findDay(dayId); if (!d?.prevOrder) return;
+  const byId = new Map(d.exercises.map((e) => [e.id, e]));
+  const restored = d.prevOrder.map((id) => byId.get(id)).filter(Boolean);
+  for (const e of d.exercises) if (!restored.includes(e)) restored.push(e);
+  d.exercises = restored; d.prevOrder = null; d.orderNote = ''; d.orderReasons = {};
+  persist(); render(); toast('원래 순서로 되돌렸어요');
 }
 
 /* ----- 기록 ----- */
@@ -840,6 +887,8 @@ app.addEventListener('click', (e) => {
     case 'edit-day': editDay(Number(dayEl.dataset.di)); break;
     case 'edit-ex': editExercise(Number(dayEl.dataset.di), Number(t.dataset.xi)); break;
     case 'add-ex': editExercise(Number(dayEl.dataset.di), null); break;
+    case 'order-day': reorderDay(S.program.days[Number(dayEl.dataset.di)].id); break;
+    case 'undo-order': undoOrder(S.program.days[Number(dayEl.dataset.di)].id); break;
     case 'add-day': S.program.days.push({ id: uid(), name: `운동일 ${S.program.days.length + 1}`, goal: S.profile.goal, memo: '', exercises: [] }); persist(); render(); break;
     case 'regen-template':
       if (confirm('분할을 다시 고를까요? 지금 프로그램의 종목·무게 설정은 사라져요. (기록은 남아요)')) { S.program = null; persist(); render(); }
