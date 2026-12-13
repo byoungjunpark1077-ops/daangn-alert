@@ -69,6 +69,8 @@
   }
   // 카드사가 잘라 보낸 이름 중 알아낸 것 (사용자가 따로 고친 이름이 있으면 그게 먼저)
   const KNOWN_NAMES = { '주식회사카': '카카오선물하기' };
+  // 카카오페이는 건마다 직접 적으므로, 예전에 기억해 둔 이름·카테고리가 있으면 지운다
+  for (const m of [S.catMemo, S.nameMemo]) if (m) for (const k of Object.keys(m)) if (/^(EXPENSE:|INCOME:)?카카오페이/.test(k) || /^카카오페이$/.test(k)) delete m[k];
   const GIFT_RAW = /주식회사\s*카(?![가-힣A-Za-z0-9])/;
   for (const x of S.entries) {
     if (x.manual || !x.raw || !GIFT_RAW.test(x.raw)) continue;
@@ -78,7 +80,7 @@
   }
   // 규칙이 늘어났을 수 있으니, 직접 고치지 않은 '기타' 내역은 다시 분류한다.
   for (const x of S.entries) {
-    if (x.category === '기타' && !x.catSet && x.kind !== 'TRANSFER') x.category = guess(x.counterparty, x.kind, x.institution);
+    if (x.category === '기타' && !x.catSet && x.kind !== 'TRANSFER' && !isKakao(x)) x.category = guess(x.counterparty, x.kind, x.institution);
   }
 
   function save() {
@@ -263,7 +265,7 @@
     return {
       id: S.nextId++, time, amount: p.amount, direction: p.direction, institution: p.institution,
       instType: p.instType, accountHint: p.accountHint, counterparty: p.counterparty, balance: p.balance,
-      isCancel: p.isCancel, category: guess(p.counterparty, kind, p.institution),
+      isCancel: p.isCancel, category: kind === 'EXPENSE' && p.institution === '카카오페이' ? '기타' : guess(p.counterparty, kind, p.institution),
       memo: p.discountMemo ? p.discountMemo : p.dirGuess ? '들어온 돈인지 나간 돈인지 확인해 주세요' : p.foreign ? `${p.foreign.cur} ${p.foreign.value}${p.fxGuess ? ' · 원화는 대략 환율' : ''}` : '',
       foreign: p.foreign || null, face: p.face || null, fxGuess: !!p.fxGuess, installment: p.installment || 0,
       kind, dupOf: null, pairId: null, manual: false, raw,
@@ -399,7 +401,7 @@
     const transfers = visible.filter(e => e.kind === 'TRANSFER').length;
     const left = income - expense;
 
-    let h = captureBanner();
+    let h = noteBanner() + captureBanner();
     if (!S.settings.url) {
       h += `<div class="card warn"><h3>구글 시트 연결이 아직 안 됐어요</h3>
         <div class="sub">연결하면 은행·카드 문자가 자동으로 들어옵니다.</div>
@@ -440,8 +442,9 @@
         else if (e.kind === 'INCOME') { amt = '+' + won(e.amount); cls = 'income'; }
         else if (e.direction === 'IN') { amt = '+' + won(e.amount) + ' 환불'; cls = 'income'; }
         else { amt = '-' + won(e.amount); cls = 'expense'; }
-        h += `<button class="item" data-id="${e.id}"><span class="emo">${emoji(e)}</span>
-          <span class="mid"><div class="t">${esc(title)}</div><div class="s">${esc(sub)}</div></span>
+        const nn = needsNote(e);
+        h += `<button class="item${nn ? ' need' : ''}" data-id="${e.id}"><span class="emo">${nn ? '✏️' : emoji(e)}</span>
+          <span class="mid"><div class="t">${esc(title)}</div><div class="s">${nn ? '내용·카테고리를 적어 주세요 · ' : ''}${esc(sub)}</div></span>
           <span class="amt ${cls}">${amt}</span></button>`;
       }
     }
@@ -472,13 +475,28 @@
     });
     return h;
   }
+  // 카카오페이로 쓴 돈: 무엇에 썼는지·카테고리는 사용자가 직접 적는다 (자동 추측·학습 안 함)
+  if (!S.settings.kakaoNoteSince) S.settings.kakaoNoteSince = Date.now();
+  function isKakao(e) {
+    return e.institution === '카카오페이' || /카카오\s*페이|kakao\s*pay/i.test(e.counterparty || '') ||
+      S.entries.some(x => x.dupOf === e.id && x.institution === '카카오페이');
+  }
+  function needsNote(e) {
+    return e.dupOf == null && !e.noted && e.kind === 'EXPENSE' && e.direction === 'OUT' &&
+      e.time >= S.settings.kakaoNoteSince && isKakao(e);
+  }
+  function noteBanner() {
+    const list = S.entries.filter(needsNote);
+    return list.length ? `<div class="card warn"><h3>✏️ 카카오페이 지출 ${list.length}건</h3>
+      <div class="sub">무엇에 썼는지와 카테고리를 적어 주세요.</div><button class="btn" data-note="${list[0].id}">적기</button></div>` : '';
+  }
   function captureBanner() {
     const n = (S.captures || []).length;
     return n ? `<div class="card warn"><h3>📸 캡처 ${n}장을 확인해 주세요</h3>
       <div class="sub">찾은 내역을 보고 넣을 것만 고르면 돼요.</div><button class="btn" data-capreview>확인하기</button></div>` : '';
   }
   function connectWarn() {
-    return captureBanner() + (S.settings.url ? '' : `<div class="card warn"><h3>구글 시트 연결이 아직 안 됐어요</h3>
+    return noteBanner() + captureBanner() + (S.settings.url ? '' : `<div class="card warn"><h3>구글 시트 연결이 아직 안 됐어요</h3>
       <div class="sub">연결하면 은행·카드 문자가 자동으로 들어옵니다.</div>
       <button class="btn" data-go="settings">설정하러 가기</button></div>`);
   }
@@ -656,7 +674,7 @@
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.29';
+  const APP_VERSION = '1.30';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -873,10 +891,13 @@
     const partner = e.pairId != null ? get(e.pairId) : null;
     const dups = S.entries.filter(x => x.dupOf === e.id);
     const d = new Date(e.time);
+    const kakaoNote = needsNote(e);
     const html = `<h2>${e.manual ? '직접 넣은 내역' : esc(e.institution) + ' 문자'}</h2>
+      ${kakaoNote ? '<div class="card warn" style="margin:8px 0">✏️ 카카오페이로 쓴 돈이에요. 무엇에 썼는지 <b>내용</b>에 적고 <b>카테고리</b>를 골라 주세요.</div>' : ''}
       <div class="sub">${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</div>
       <div><label>금액</label><input name="amount" inputmode="numeric" value="${e.amount}"></div>
-      <div><label>내용 (가맹점·보낸 사람)</label><input name="cp" value="${esc(e.counterparty || '')}"></div>
+      <div><label>내용 (가맹점·보낸 사람)</label><input name="cp" ${kakaoNote ? 'placeholder="예: 점심 김밥, 친구 생일 선물"' : ''}
+        value="${esc(kakaoNote && /^카카오\s*페이$/.test(e.counterparty || '') ? '' : (e.counterparty || ''))}"></div>
       <div><label>메모</label><input name="memo" value="${esc(e.memo || '')}"></div>
       ${cardTx(e) && e.direction === 'OUT' ? `<div><label>할부 개월 (일시불이면 비워 두기)</label>
         <input name="instn" inputmode="numeric" placeholder="예: 6" value="${instOf(e) || ''}"></div>` : ''}
@@ -902,7 +923,9 @@
       }
       Object.assign(e, { amount, counterparty: form.cp.value.trim(), memo: form.memo.value.trim(), kind,
         category: kind === 'TRANSFER' ? '이체' : (val('category') || e.category) });
-      if (kind !== 'TRANSFER' && e.counterparty && (e.category !== before || e.counterparty !== beforeCp)) {
+      if (kakaoNote && !e.counterparty) e.counterparty = '카카오페이';
+      if (isKakao(e)) e.noted = true;      // 카카오페이는 건마다 직접 적으니 다른 내역에 퍼뜨리지 않는다
+      else if (kind !== 'TRANSFER' && e.counterparty && (e.category !== before || e.counterparty !== beforeCp)) {
         e.catSet = true;
         const n = learn(e, beforeCp);
         toast(`앞으로 '${e.counterparty}'은(는) ${e.category}(으)로 넣을게요` + (n ? ` · ${n}건 같이 바꿈` : ''));
@@ -1099,6 +1122,8 @@
     const cd = t.closest('[data-catdel]');
     if (cd) { deleteCategory(cd.dataset.catdel); return; }
     if (t.closest('[data-capreview]')) { captureDialog(); return; }
+    const nb = t.closest('[data-note]');
+    if (nb) { const e = get(Number(nb.dataset.note)); if (e) editDialog(e); return; }
     if (t.closest('#capFind')) {
       const txt = ($('#capText') || {}).value || '';
       if (!txt.trim()) { toast('캡처에서 복사한 글자를 붙여넣어 주세요'); return; }
