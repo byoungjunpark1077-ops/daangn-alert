@@ -83,7 +83,7 @@ main#app { min-height: 100vh; }
 
 /* 반 접은 두 칸 */
 .cols-head, .prow {
-  display: grid; grid-template-columns: 1fr 1fr 4.6rem; align-items: stretch;
+  display: grid; grid-template-columns: 1fr 1.3fr 4.6rem; align-items: stretch;
 }
 .cols-head { font-size: .78rem; color: var(--muted); padding-top: .3rem; }
 .cols-head span { padding: 0 .35rem; }
