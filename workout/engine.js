@@ -1,4 +1,5 @@
-// 증량 엔진: 목표별 기본 처방 + 이중 점진 과부하(횟수 → 무게) + RPE 자동 조절 + 정체 시 감량·디로드
+// 증량 엔진: 목표별 기본 처방 + 이중 점진 과부하(횟수 → 무게) + 세트 느낌(가벼움/적당함/무거움) 반영 + 정체 시 감량·디로드
+// 내부 계산은 RPE(10 = 한계, 8 = 2회 남음)로 하고, 화면에는 말로만 보여 줌
 // 화면과 상관없는 순수 계산만 있습니다. (node로도 테스트 가능)
 
 export const GOALS = {
@@ -129,6 +130,28 @@ const TEMPLATES = {
   ],
 };
 
+// 세트 느낌: 사용자는 가벼움/적당함/무거움만 고르고, 계산은 종목의 목표 강도(RPE)에 맞춰 숫자로 바꿔서 함
+export const FEEL = {
+  light: { label: '가벼움', hint: '3회 이상 더 할 수 있었어요' },
+  ok: { label: '적당함', hint: '목표만큼 힘들었어요 (한두 번 더 가능)' },
+  heavy: { label: '무거움', hint: '겨우 했거나 더는 못 했어요' },
+};
+export function feelToRpe(feel, target = 8) {
+  if (feel === 'light') return Math.max(5, target - 2);
+  if (feel === 'heavy') return Math.min(10, target + 1.5);
+  if (feel === 'ok') return target;
+  return null;
+}
+export const feelOf = (set) => set.feel || (set.rpe ? (set.rpe <= 7 ? 'light' : set.rpe >= 9.5 ? 'heavy' : 'ok') : null);
+// 목표 강도를 말로: 세트 끝에 몇 번 더 할 힘을 남기는지
+export function effortTxt(rpe) {
+  if (rpe >= 10) return '한계까지';
+  if (rpe >= 9) return '1회 남기고';
+  if (rpe >= 8) return '1~2회 남기고';
+  if (rpe >= 7) return '2~3회 남기고';
+  return '3회 이상 남기고';
+}
+
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
 export function roundTo(w, step) {
@@ -235,13 +258,13 @@ export function decide(ex, sets, opts = {}) {
       return {
         action: big ? 'up2' : 'up', nextWeight: next, failStreak: 0,
         reason: big
-          ? `${ex.sets}세트 모두 ${ex.repMax}회를 채웠고 여유도 많았어요(RPE ${rpe}). 두 단계 올려 ${fmt(next)}부터 ${ex.repMin}회 이상을 목표로 하세요.`
+          ? `${ex.sets}세트 모두 ${ex.repMax}회를 채웠고 모두 가벼웠어요. 두 단계 올려 ${fmt(next)}부터 ${ex.repMin}회 이상을 목표로 하세요.`
           : `${ex.sets}세트 모두 ${ex.repMax}회를 채웠어요. ${fmt(next)}로 올리고 다시 ${ex.repMin}회부터 쌓아 가세요.`,
       };
     }
     return {
       action: 'hold', nextWeight: w, failStreak: 0,
-      reason: `횟수는 다 채웠지만 너무 힘들었어요(RPE ${rpe}, 목표 ${target}). 같은 무게로 한 번 더 여유 있게 채운 뒤 올립니다.`,
+      reason: `횟수는 다 채웠지만 무거웠어요. 같은 무게로 한 번 더 '적당함'으로 채우면 올립니다.`,
     };
   }
 
@@ -266,7 +289,7 @@ export function decide(ex, sets, opts = {}) {
   return {
     action: 'more', nextWeight: w, failStreak: 0,
     reason: easy
-      ? `여유가 있었어요(RPE ${rpe}). 같은 무게로 세트마다 2회씩 더 해서 ${ex.repMax}회에 빨리 도달하세요.`
+      ? `가벼웠어요. 같은 무게로 세트마다 2회씩 더 해서 ${ex.repMax}회에 빨리 도달하세요.`
       : `총 ${totalReps}회. 같은 무게로 세트마다 1회씩 더 늘려 ${ex.sets}세트 × ${ex.repMax}회를 채우면 증량합니다.`,
   };
 }
@@ -283,7 +306,7 @@ export function suggestReps(ex, lastSets) {
   return out;
 }
 
-// 디로드: 세트 절반, 목표 RPE 6
+// 디로드: 세트 절반, 가볍게(목표 RPE 6)
 export function deloadPlan(ex) {
   return { ...ex, sets: Math.max(1, Math.ceil(ex.sets / 2)), rpe: 6 };
 }

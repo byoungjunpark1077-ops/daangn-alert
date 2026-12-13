@@ -2,7 +2,7 @@
 // API 키는 이 기기의 브라우저 저장소에만 있고, Anthropic API로만 보냅니다.
 // SDK는 필요할 때만 불러옵니다(오프라인에서도 앱 나머지는 그대로 동작).
 
-import { GOALS, LEVELS, EQUIPMENT, dayGoal } from './engine.js';
+import { GOALS, LEVELS, EQUIPMENT, FEEL, dayGoal, feelOf } from './engine.js';
 
 const MODEL = 'claude-opus-5-5';
 
@@ -13,7 +13,9 @@ const SYSTEM = `당신은 근거 기반 트레이닝을 하는 한국어 웨이�
 사용자의 목표, 수준, 운동 기록을 보고 세트·횟수·강도(RPE)·무게와 증량 시점을 정합니다.
 원칙:
 - 점진적 과부하는 이중 점진(횟수 범위 상한을 모든 세트에서 채우면 증량) 방식을 기본으로 합니다.
-- 강도는 RPE(10 = 더 이상 못 함, 8 = 2회 남음)로 표현합니다.
+- 내부 강도는 RPE(10 = 더 이상 못 함, 8 = 2회 남음)로 정합니다.
+- 사용자는 RPE를 모릅니다. 세트마다 '가벼움'(3회 이상 더 가능), '적당함'(목표만큼, 한두 번 더 가능), '무거움'(겨우 했거나 실패)만 기록합니다.
+  사용자에게 보이는 문장(reason, summary, note, tips, notes)에는 RPE라는 말이나 RPE 숫자를 쓰지 말고 '가볍게/적당히/무겁게', '몇 회 남기고' 같은 말로 쓰세요.
 - 보수적으로 판단합니다. 근거 없이 큰 폭으로 올리지 않고, 정체·통증·수면 부족 신호가 있으면 유지나 디로드를 권합니다.
 - 통증이나 부상 이야기가 나오면 무리하지 말고 전문가 진료를 권합니다. 의학적 진단은 하지 않습니다.
 - 답은 짧고 구체적인 한국어로, 반말 없이 존댓말로 씁니다.`;
@@ -157,6 +159,7 @@ function profileText(p) {
   ].filter(Boolean).join('\n');
 }
 
+const setTxt = (x) => { const f = feelOf(x); return `${x.w}kg×${x.reps}${f ? `(${FEEL[f].label})` : ''}`; };
 const exInfo = (e) => `${e.name} [${EQUIPMENT[e.eq]?.label || e.eq}${e.memo ? `, 메모: ${e.memo}` : ''}]`;
 const dayInfo = (d, profile) => `${d.name} (목표: ${GOALS[dayGoal(d, profile)].label}${d.memo ? `, ${d.memo}` : ''})`;
 
@@ -190,7 +193,7 @@ export async function reviewTraining({ apiKey, profile, program, sessions, quest
     date: s.date.slice(0, 10), day: s.dayName, deload: !!s.deload, feeling: s.feeling || null,
     entries: s.entries.map((e) => ({
       id: e.exId, name: e.name,
-      sets: e.sets.filter((x) => x.done).map((x) => `${x.w}kg×${x.reps}${x.rpe ? `@${x.rpe}` : ''}`).join(', '),
+      sets: e.sets.filter((x) => x.done).map(setTxt).join(', '),
       decision: e.decision?.action,
     })),
   }));
@@ -202,7 +205,8 @@ ${JSON.stringify(prog)}
 최근 운동 기록(최신순, decision은 앱의 자동 증량 엔진 판단: up=증량, up2=두 단계 증량, more=같은 무게로 횟수 늘리기, hold=유지, down=감량):
 ${JSON.stringify(hist)}
 
-앱 엔진 규칙: 모든 세트에서 repMax를 목표 RPE 이하로 채우면 inc만큼 증량, 2회 연속 repMin 실패 시 10% 감량.
+세트 기록의 (가벼움/적당함/무거움)은 사용자가 고른 느낌입니다(가벼움 ≈ 목표 RPE −2, 적당함 ≈ 목표 RPE, 무거움 ≈ 한계 근처).
+앱 엔진 규칙: 모든 세트에서 repMax를 가벼움·적당함으로 채우면 inc만큼 증량(모두 가벼움이면 두 단계), 2회 연속 repMin 실패 시 10% 감량.
 이 기록을 검토해서, 엔진 판단에 더해 바꾸면 좋은 처방(무게·세트·횟수 범위·RPE·증량 단위·휴식)이 있으면 adjustments에 넣어 주세요.
 exerciseId는 위 JSON의 id를 그대로 쓰세요.${question ? `\n\n사용자 질문: ${question}` : ''}`;
   return ask({ apiKey, schema: REVIEW_SCHEMA, prompt, effort: 'medium' });
@@ -221,7 +225,7 @@ export async function planToday({ apiKey, profile, day, entries, feeling, deload
     engine: engine.weight == null ? '기록 없음(무게 찾기)' : `${engine.weight}kg, ${engine.label}`,
     history: history.slice(0, 4).map((h) => ({
       daysAgo: Math.round((today - new Date(h.date)) / 86400000),
-      sets: h.sets.filter((x) => x.done).map((x) => `${x.w}kg×${x.reps}${x.rpe ? `@${x.rpe}` : ''}`).join(', '),
+      sets: h.sets.filter((x) => x.done).map(setTxt).join(', '),
     })),
   }));
   const prompt = `${profileText(profile)}
@@ -234,8 +238,9 @@ ${JSON.stringify(data)}
 
 종목마다 오늘 무게와 목표 횟수를 정하고 증량 여부를 판단해 주세요.
 기준:
-1. 지난번에 모든 세트에서 횟수 상한을 목표 RPE 이하로 채웠으면 증량 단위만큼 증량. RPE가 목표보다 2 이상 낮았으면 두 단계까지 가능.
-2. 상한은 채웠지만 RPE가 목표보다 높았으면 같은 무게 한 번 더.
+0. 세트 기록의 (가벼움/적당함/무거움)은 그 세트의 느낌입니다. 가벼움 ≈ 목표 RPE −2, 적당함 ≈ 목표 RPE, 무거움 ≈ 목표 RPE +1.5 이상(한계 근처). 느낌이 없는 세트는 적당함으로 봅니다.
+1. 지난번에 모든 세트에서 횟수 상한을 가벼움이나 적당함으로 채웠으면 증량 단위만큼 증량. 모두 가벼움이었으면 두 단계까지 가능.
+2. 상한은 채웠지만 무거움이 있었으면 같은 무게 한 번 더.
 3. 범위 안이면 같은 무게로 세트당 1회 더(more_reps).
 4. 하한을 못 채운 세트가 절반 이상인 게 두 번 연속이면 약 10% 감량.
 5. 마지막 운동이 10일 이상 전이거나, 컨디션이 피곤하거나 아픈 곳이 있으면 증량하지 말고 유지 또는 5~10% 낮게. 아픈 곳이 있으면 그 부위 종목은 가볍게 하라고 하세요.

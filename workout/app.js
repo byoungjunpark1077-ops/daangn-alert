@@ -1,5 +1,5 @@
 import {
-  GOALS, LEVELS, LIBRARY, EQUIPMENT, SPLITS, uid, roundTo, makeExercise, templateProgram, dayGoal,
+  GOALS, LEVELS, LIBRARY, EQUIPMENT, SPLITS, FEEL, feelToRpe, feelOf, effortTxt, uid, roundTo, makeExercise, templateProgram, dayGoal,
   decide, suggestReps, deloadPlan, deloadDue, e1rm, sessionVolume,
 } from './engine.js';
 import { generateProgram, reviewTraining, planToday } from './ai.js';
@@ -29,7 +29,8 @@ const restTxt = (s) => (s >= 60 ? `${Math.floor(s / 60)}분${s % 60 ? ` ${s % 60
 const dateTxt = (iso) => { const d = new Date(iso); return `${d.getMonth() + 1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})`; };
 const daysAgo = (iso) => { const n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 86400000); return n <= 0 ? '오늘' : n === 1 ? '어제' : `${n}일 전`; };
 const eqLabel = (eq) => EQUIPMENT[eq]?.label || '기타';
-const setsTxt = (sets) => sets.filter((x) => x.done).map((x) => `${+x.w}×${x.reps}${x.rpe ? `@${x.rpe}` : ''}`).join(', ');
+const feelShort = (x) => { const f = feelOf(x); return f ? ` ${FEEL[f].label}` : ''; };
+const setsTxt = (sets) => sets.filter((x) => x.done).map((x) => `${+x.w}×${x.reps}${feelShort(x)}`).join(', ');
 const clamp = (v, lo, hi, d) => (Number.isFinite(Number(v)) && v !== '' && v != null ? Math.min(hi, Math.max(lo, Number(v))) : d);
 
 // 판단 표시 (엔진 action / AI verdict 공통)
@@ -43,8 +44,7 @@ const V = {
   skip: { icon: '·', label: '기록 없음', cls: 'hold' },
 };
 const AI_V = { increase: 'up', same_again: 'hold', more_reps: 'more', decrease: 'down', find_weight: 'find' };
-const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
-const RPE_HINT = { 6: '4회+ 남음', 7: '3회 남음', 8: '2회 남음', 9: '1회 남음', 10: '한계' };
+const RPES = [6, 7, 8, 9, 10]; // 목표 강도 선택지 (화면에는 말로만 보임)
 const FEELINGS = ['좋음', '보통', '피곤함', '아픈 곳 있음'];
 
 function toast(msg) {
@@ -91,7 +91,7 @@ function selectedDay() {
 
 // 규칙 엔진의 오늘 판단 (지난번 운동 끝날 때 정해 둔 것)
 function engineVerdict(ex) {
-  if (ex.weight == null) return { key: 'find', weight: null, reason: `기록이 없어요. ${ex.repMin}~${ex.repMax}회를 RPE ${ex.rpe}로 할 수 있는 무게를 찾아 적어 주세요.` };
+  if (ex.weight == null) return { key: 'find', weight: null, reason: `기록이 없어요. ${ex.repMin}~${ex.repMax}회를 ${effortTxt(ex.rpe)} 할 수 있는 무게를 찾아 적어 주세요.` };
   const last = historyFor(ex.id)[0];
   if (!last || !last.action || last.action === 'skip') return { key: 'hold', weight: ex.weight, reason: '정해 둔 무게로 시작해요.' };
   return { key: last.action, weight: ex.weight, reason: last.reason || '' };
@@ -228,19 +228,21 @@ function showCriteria() {
   modal(`<h2>증량·변경 기준</h2>
     <h4>1. 시작 처방: 운동일 목표</h4>
     <table class="tbl"><thead><tr><th>목표</th><th>다관절</th><th>단관절</th></tr></thead><tbody>
-    ${Object.values(GOALS).map((g) => `<tr><td>${g.label}</td><td>${g.compound.sets}×${g.compound.repMin}–${g.compound.repMax} @${g.compound.rpe}</td><td>${g.isolation.sets}×${g.isolation.repMin}–${g.isolation.repMax} @${g.isolation.rpe}</td></tr>`).join('')}
+    ${Object.values(GOALS).map((g) => `<tr><td>${g.label}</td><td>${g.compound.sets}×${g.compound.repMin}–${g.compound.repMax}<br><small>${effortTxt(g.compound.rpe)}</small></td><td>${g.isolation.sets}×${g.isolation.repMin}–${g.isolation.repMax}<br><small>${effortTxt(g.isolation.rpe)}</small></td></tr>`).join('')}
     </tbody></table>
-    <p class="small muted">초급은 세트 −1·RPE −0.5, 고급은 RPE +0.5. RPE 8 = 2회 더 할 수 있는 힘이 남음.</p>
+    <p class="small muted">'1~2회 남기고' = 세트가 끝났을 때 한두 번은 더 할 수 있을 만큼. 초급은 세트를 하나 줄이고 조금 더 여유 있게 해요.</p>
+    <h4>세트 느낌</h4>
+    <ul class="crit">${Object.values(FEEL).map((f) => `<li><b>${f.label}</b> ${f.hint}</li>`).join('')}</ul>
     <h4>2. 매 운동 끝: 규칙 엔진 (인터넷 없이)</h4>
     <ul class="crit">
-      <li><b class="c-up">▲ 증량</b> 모든 세트에서 횟수 <b>상한</b>을 목표 RPE 이하로 채움 → 증량 단위만큼 (여유가 RPE 2 이상이면 두 단계)</li>
-      <li><b>↻ 같은 무게 한 번 더</b> 상한은 채웠지만 목표 RPE보다 힘들었음 / 하한을 못 채운 세트가 절반 이상(첫 번째)</li>
+      <li><b class="c-up">▲ 증량</b> 모든 세트에서 횟수 <b>상한</b>을 '가벼움'이나 '적당함'으로 채움 → 증량 단위만큼 (모두 '가벼움'이면 두 단계)</li>
+      <li><b>↻ 같은 무게 한 번 더</b> 상한은 채웠지만 '무거움'인 세트가 있었음 / 하한을 못 채운 세트가 절반 이상(첫 번째)</li>
       <li><b class="c-more">＋ 횟수 늘리기</b> 범위 안 → 같은 무게로 세트당 1회 더</li>
       <li><b class="c-down">▼ 감량</b> 하한 미달이 <b>두 번 연속</b> → 약 10% 내림</li>
-      <li><b>디로드</b> 초급 8주·중급 6주·고급 5주마다 세트 절반, RPE 6</li>
+      <li><b>디로드</b> 초급 8주·중급 6주·고급 5주마다 세트 절반, 가볍게</li>
     </ul>
     <h4>3. 운동 시작: ✨ AI 확인 (API 키가 있을 때)</h4>
-    <p class="small">AI는 위 규칙과 함께 엔진이 못 보는 것을 봐요. 오늘 컨디션, 마지막 운동이 며칠 전인지, 최근 4번의 RPE 흐름, 운동일 목표·메모, 기구와 메모예요. 예를 들어 10일 넘게 쉬었거나 피곤하면 증량하지 않고 유지하거나 5~10% 낮춰요. 엔진과 다르게 판단하면 그 이유를 적어 줘요. 화면에는 둘 다 보이고, 무게는 언제든 직접 바꿀 수 있어요.</p>
+    <p class="small">AI는 위 규칙과 함께 엔진이 못 보는 것을 봐요. 오늘 컨디션, 마지막 운동이 며칠 전인지, 최근 4번의 세트 느낌 흐름, 운동일 목표·메모, 기구와 메모예요. 예를 들어 10일 넘게 쉬었거나 피곤하면 증량하지 않고 유지하거나 5~10% 낮춰요. 엔진과 다르게 판단하면 그 이유를 적어 줘요. 화면에는 둘 다 보이고, 무게는 언제든 직접 바꿀 수 있어요.</p>
     <div class="btns"><button class="btn primary" data-close>닫기</button></div>`);
 }
 
@@ -264,7 +266,7 @@ function viewToday() {
       <button class="btn tiny" data-act="criteria">판단 기준</button></header>
     ${due ? `<div class="notice warn">꾸준히 ${S.state.sessionsSinceDeload}회 운동했어요. 피로를 풀고 더 크게 오르도록 <b>디로드 주간</b>(세트 절반, 가볍게)을 권해요.
       <div class="btns"><button class="btn small primary" data-act="start-deload">이번 주 디로드</button><button class="btn small" data-act="skip-deload">나중에</button></div></div>` : ''}
-    ${deload ? `<div class="notice">디로드 중 · ${S.state.deloadLeft}회 남음. 세트 절반, RPE 6 정도로 가볍게.</div>` : ''}
+    ${deload ? `<div class="notice">디로드 중 · ${S.state.deloadLeft}회 남음. 세트 절반, 가볍게.</div>` : ''}
     <div class="day-pick">${S.program.days.map((d) => { const t = lastDoneFor(d.id); return `
       <button class="${d.id === day.id ? 'on' : ''}" data-act="pick-day" data-id="${d.id}"><b>${esc(d.name)}</b><small>${GOALS[dayGoal(d, S.profile)].label} · ${t ? daysAgo(t) : '아직 안 함'}</small></button>`; }).join('')}</div>
     <section class="card">
@@ -275,7 +277,7 @@ function viewToday() {
         const ev = engineVerdict(ex0); const last = historyFor(ex0.id)[0];
         return `<div class="preview">
           <div class="p-name"><b>${esc(ex.name)}</b> <span class="eq">${eqLabel(ex.eq)}</span>${ex.memo ? `<small class="memo">${esc(ex.memo)}</small>` : ''}</div>
-          <small class="muted">${ex.sets}세트 × ${ex.repMin}–${ex.repMax}회 · RPE ${ex.rpe} · 휴식 ${restTxt(ex.rest)}</small>
+          <small class="muted">${ex.sets}세트 × ${ex.repMin}–${ex.repMax}회 · ${effortTxt(ex.rpe)} · 휴식 ${restTxt(ex.rest)}</small>
           ${last ? `<small class="last">지난번(${daysAgo(last.date)}) ${esc(setsTxt(last.sets))}</small>` : ''}
           ${verdictBlock(deload ? 'hold' : ev.key, ev.weight, null, deload ? '디로드라 같은 무게로 가볍게.' : ev.reason)}
         </div>`; }).join('') || '<p class="muted">종목이 없어요. 프로그램 탭에서 추가하세요.</p>'}
@@ -300,7 +302,7 @@ function startSession() {
         exId: ex.id, name: ex.name, eq: ex.eq, memo: ex.memo || '',
         plan: { sets: ex.sets, repMin: ex.repMin, repMax: ex.repMax, rpe: ex.rpe, weight: ex.weight, rest: ex.rest, inc: ex.inc },
         engine: engineVerdict(ex0), ai: null, touched: false,
-        sets: reps.map((r) => ({ w: ex.weight ?? '', reps: r, rpe: '', done: false })),
+        sets: reps.map((r) => ({ w: ex.weight ?? '', reps: r, rpe: '', feel: '', done: false })),
       };
     }),
   };
@@ -359,22 +361,22 @@ function viewSession(cur) {
       <section class="card ex" data-ei="${ei}">
         <div class="ex-head"><h3>${esc(e.name)}</h3><span class="eq">${eqLabel(e.eq)}</span></div>
         ${e.memo ? `<small class="memo">${esc(e.memo)}</small>` : ''}
-        <small class="muted">${e.plan.sets}세트 × ${e.plan.repMin}–${e.plan.repMax}회 · RPE ${e.plan.rpe}</small>
+        <small class="muted">${e.plan.sets}세트 × ${e.plan.repMin}–${e.plan.repMax}회 · ${effortTxt(e.plan.rpe)}</small>
         ${last ? `<small class="last">지난번(${daysAgo(last.date)}) ${esc(setsTxt(last.sets))}</small>` : ''}
         ${ai ? verdictBlock(ai.key, ai.weight, ai.reps, ai.reason, '✨ AI')
           : verdictBlock(cur.deload ? 'hold' : en.key, en.weight, null, cur.deload ? '디로드라 같은 무게로 가볍게.' : en.reason)}
         ${ai && (ai.key !== en.key || ai.weight !== en.weight) ? `<small class="muted engine-note">규칙 엔진: ${V[en.key]?.label || ''} ${en.weight == null ? '' : kg(en.weight)}</small>` : ''}
         ${showAiApply ? '<button class="btn tiny" data-act="apply-ai">AI 무게로 채우기</button>' : ''}
-        ${e.plan.weight == null && !ai?.weight ? `<p class="hint">가볍게 몸을 푼 뒤 <b>${e.plan.repMin}~${e.plan.repMax}회를 RPE ${e.plan.rpe}(${RPE_HINT[Math.round(e.plan.rpe)] || ''})</b>로 할 수 있는 무게를 적어 주세요. 다음부터는 앱이 정해 줘요.</p>` : ''}
+        ${e.plan.weight == null && !ai?.weight ? `<p class="hint">가볍게 몸을 푼 뒤 <b>${e.plan.repMin}~${e.plan.repMax}회를 ${effortTxt(e.plan.rpe)}</b> 할 수 있는 무게를 적어 주세요. 다음부터는 앱이 정해 줘요.</p>` : ''}
         <div class="sets">
-          <div class="set head"><span>세트</span><span>kg</span><span>횟수</span><span>RPE</span><span></span></div>
+          <div class="set head"><span>세트</span><span>kg</span><span>횟수</span><span></span></div>
           ${e.sets.map((s, si) => `
             <div class="set ${s.done ? 'done' : ''}" data-si="${si}">
               <span class="n">${si + 1}</span>
               <input data-f="w" type="number" inputmode="decimal" step="0.5" min="0" value="${esc(s.w)}" aria-label="무게">
               <input data-f="reps" type="number" inputmode="numeric" min="0" value="${esc(s.reps)}" aria-label="횟수">
-              <select data-f="rpe" aria-label="RPE"><option value="">–</option>${RPES.map((r) => `<option ${Number(s.rpe) === r ? 'selected' : ''}>${r}</option>`).join('')}</select>
               <button class="check" data-act="toggle-set" aria-label="세트 완료">✓</button>
+              <div class="feelrow" role="group" aria-label="${si + 1}세트 느낌">${Object.entries(FEEL).map(([k, f]) => `<button class="${k} ${s.feel === k ? 'on' : ''}" data-act="set-feel" data-v="${k}">${f.label}</button>`).join('')}</div>
             </div>`).join('')}
         </div>
         <div class="ex-foot"><button class="btn tiny" data-act="add-set">+ 세트</button><button class="btn tiny" data-act="rest" data-sec="${e.plan.rest}">⏱ 휴식 ${restTxt(e.plan.rest)}</button></div>
@@ -477,14 +479,14 @@ function viewProgram() {
     <header class="top"><div><small>${p.source === 'ai' ? '✨ AI가 짠 프로그램' : '내 프로그램'}</small><h2>${esc(p.name)}</h2></div>
       <button class="btn tiny" data-act="criteria">판단 기준</button></header>
     ${p.notes ? `<p class="notes">${esc(p.notes)}</p>` : ''}
-    <p class="muted small">운동일을 누르면 이름·목표·메모를, 종목을 누르면 기구·횟수·무게를 바꿀 수 있어요.</p>
+    <p class="muted small">세트마다 느낌(가벼움·적당함·무거움)을 눌러 주면 판단이 정확해져요. 운동일을 누르면 이름·목표·메모를, 종목을 누르면 기구·횟수·무게를 바꿀 수 있어요.</p>
     ${p.days.map((d, di) => `
       <section class="card day" data-di="${di}">
         <button class="day-head as-btn" data-act="edit-day"><h3>${esc(d.name)} <span class="goal-tag">${GOALS[dayGoal(d, S.profile)].label}</span></h3><span class="muted small">설정 ›</span></button>
         ${d.memo ? `<p class="muted small">${esc(d.memo)}</p>` : ''}
         ${d.exercises.map((ex, xi) => `
           <button class="plan-row as-btn" data-act="edit-ex" data-xi="${xi}">
-            <div><b>${esc(ex.name)}</b> <span class="eq">${eqLabel(ex.eq)}</span><small>${ex.sets}×${ex.repMin}–${ex.repMax} · RPE ${ex.rpe} · +${ex.inc}kg씩${ex.memo ? ` · ${esc(ex.memo)}` : ''}</small></div>
+            <div><b>${esc(ex.name)}</b> <span class="eq">${eqLabel(ex.eq)}</span><small>${ex.sets}×${ex.repMin}–${ex.repMax} · ${effortTxt(ex.rpe)} · +${ex.inc}kg씩${ex.memo ? ` · ${esc(ex.memo)}` : ''}</small></div>
             <div class="w">${ex.weight == null ? '<span class="tag">무게 찾기</span>' : kg(ex.weight)}</div>
           </button>`).join('')}
         <button class="btn tiny" data-act="add-ex">+ 종목 추가</button>
@@ -505,7 +507,7 @@ function editDay(di) {
     <label>이름<input name="name" value="${esc(d.name)}" required></label>
     <label>이 운동일의 목표<select name="goal">${goalOptions(dayGoal(d, S.profile))}</select></label>
     <label>목적 메모 (AI가 판단에 참고해요)<textarea name="memo" rows="2" placeholder="예: 근력 향상 + 하체를 잘 쓰기">${esc(d.memo || '')}</textarea></label>
-    <label class="checkline"><input type="checkbox" name="reset"> 종목의 세트·횟수·RPE·휴식을 새 목표 기본값으로 바꾸기 (무게는 그대로)</label>
+    <label class="checkline"><input type="checkbox" name="reset"> 종목의 세트·횟수·강도·휴식을 새 목표 기본값으로 바꾸기 (무게는 그대로)</label>
     <div class="btns"><button type="button" class="btn" data-move="-1">▲</button><button type="button" class="btn" data-move="1">▼</button>
       <button type="button" class="btn danger" data-del>삭제</button><span class="grow"></span><button type="button" class="btn" data-close>취소</button><button class="btn primary">저장</button></div></form>`,
   (m, close) => {
@@ -573,7 +575,8 @@ function editExercise(di, xi) {
     <label>메모 (시트 높이, 그립, 어떤 기구인지 — AI도 읽어요)<input name="memo" value="${esc(ex.memo || '')}" placeholder="예: 해머 스트렝스, 시트 4번"></label>
     ${num('weight', '현재 무게(kg) · 비우면 무게 찾기', ex.weight, 0.5)}
     <div class="row3">${num('sets', '세트', ex.sets)}${num('repMin', '최소 횟수', ex.repMin)}${num('repMax', '최대 횟수', ex.repMax)}</div>
-    <div class="row3">${num('rpe', '목표 RPE', ex.rpe, 0.5)}${num('inc', '증량(kg)', ex.inc, 0.5)}${num('rest', '휴식(초)', ex.rest, 15)}</div>
+    <label>강도 (세트 끝에 힘을 얼마나 남길지)<select name="rpe">${[...new Set([...RPES, ex.rpe])].sort((a, b) => a - b).map((r) => `<option value="${r}" ${r === ex.rpe ? 'selected' : ''}>${effortTxt(r)}${r === ex.rpe && !RPES.includes(r) ? ' (지금 값)' : ''}</option>`).join('')}</select></label>
+    <div class="row2">${num('inc', '증량(kg)', ex.inc, 0.5)}${num('rest', '휴식(초)', ex.rest, 15)}</div>
     <button type="button" class="btn link small" data-reset>${GOALS[goal].label} 기본값으로</button>
     <p class="muted small">기구를 바꾸면 무게 기준이 달라지니 무게를 비워서 '무게 찾기'로 다시 시작하는 걸 권해요.</p>
     <div class="btns"><button type="button" class="btn" data-move="-1">▲</button><button type="button" class="btn" data-move="1">▼</button>
@@ -597,7 +600,9 @@ function editExercise(di, xi) {
     };
     m.querySelector('[data-reset]').onclick = () => {
       const d = makeExercise({ name: ex.name, type: form.type.value, eq: form.eq.value, inc: ex.inc }, S.profile, {}, goal);
-      for (const k of ['sets', 'repMin', 'repMax', 'rpe', 'rest']) form[k].value = d[k];
+      for (const k of ['sets', 'repMin', 'repMax', 'rest']) form[k].value = d[k];
+      if (![...form.rpe.options].some((o) => Number(o.value) === d.rpe)) form.rpe.add(new Option(effortTxt(d.rpe), d.rpe));
+      form.rpe.value = String(d.rpe);
     };
     m.querySelector('[data-del]').onclick = () => { if (confirm(`${ex.name}을(를) 뺄까요?`)) { day.exercises.splice(xi, 1); persist(); close(); render(); } };
     m.querySelectorAll('[data-move]').forEach((b) => b.onclick = () => {
@@ -618,7 +623,7 @@ function exerciseSeries() {
       if (!done.length) continue;
       const best = done.reduce((b, x) => { const v = e1rm(Number(x.w), Number(x.reps), x.rpe); return v > b.v ? { v, x } : b; }, { v: 0, x: done[0] });
       if (!map.has(e.exId)) map.set(e.exId, { name: e.name, pts: [] });
-      map.get(e.exId).pts.push({ date: s.date, e1rm: best.v, top: `${best.x.w}kg × ${best.x.reps}${best.x.rpe ? ` @${best.x.rpe}` : ''}`, action: e.decision?.action });
+      map.get(e.exId).pts.push({ date: s.date, e1rm: best.v, top: `${best.x.w}kg × ${best.x.reps}${feelShort(best.x)}`, action: e.decision?.action });
     }
   }
   return map;
@@ -682,7 +687,7 @@ function viewCoach() {
     ${keyForm()}</div>`;
   const r = S.state.lastReview;
   const exName = (id) => { for (const d of S.program.days) for (const e of d.exercises) if (e.id === id) return e.name; return null; };
-  const FIELD = { weight: '무게(kg)', sets: '세트', repMin: '최소 횟수', repMax: '최대 횟수', rpe: '목표 RPE', inc: '증량 단위(kg)', rest: '휴식(초)' };
+  const FIELD = { weight: '무게(kg)', sets: '세트', repMin: '최소 횟수', repMax: '최대 횟수', rpe: '강도(10=한계, 8=1~2회 남김)', inc: '증량 단위(kg)', rest: '휴식(초)' };
   const draft = S.state.draftProgram;
   return `
     <header class="top"><h2>✨ AI 코치</h2><button class="btn tiny" data-act="criteria">판단 기준</button></header>
@@ -712,7 +717,7 @@ function viewCoach() {
       <textarea id="req" rows="2" placeholder="예: 등 운동은 머신 위주로, 하체 날 단측 운동 하나 더"></textarea>
       <button class="btn" data-act="gen" ${S.busy ? 'disabled' : ''}>${S.busy === 'gen' ? 'AI가 짜는 중… (최대 1~2분)' : 'AI로 짜기'}</button>
       ${draft ? `<div class="draft"><h4>${esc(draft.name)}</h4><p class="small">${esc(draft.notes)}</p>
-        ${draft.days.map((d) => `<div class="draft-day"><b>${esc(d.name)}</b> <span class="goal-tag">${GOALS[d.goal]?.label || ''}</span><ul>${d.exercises.map((e) => `<li>${esc(e.name)} (${eqLabel(e.eq)}) — ${e.sets}×${e.repMin}–${e.repMax} @RPE${e.rpe}${e.weight != null ? ` · ${kg(e.weight)}` : ''}</li>`).join('')}</ul></div>`).join('')}
+        ${draft.days.map((d) => `<div class="draft-day"><b>${esc(d.name)}</b> <span class="goal-tag">${GOALS[d.goal]?.label || ''}</span><ul>${d.exercises.map((e) => `<li>${esc(e.name)} (${eqLabel(e.eq)}) — ${e.sets}×${e.repMin}–${e.repMax} ${effortTxt(e.rpe)}${e.weight != null ? ` · ${kg(e.weight)}` : ''}</li>`).join('')}</ul></div>`).join('')}
         <div class="btns"><button class="btn" data-act="drop-draft">버리기</button><button class="btn primary" data-act="use-draft">이 프로그램으로 바꾸기</button></div></div>` : ''}
     </section>
     <section class="card"><h3>API 키</h3>${keyForm()}</section>
@@ -812,10 +817,18 @@ app.addEventListener('click', (e) => {
       if (s.done) startTimer(entry.plan.rest);
       break;
     }
+    case 'set-feel': {
+      flushInputs();
+      const entry = S.state.current.entries[Number(exEl.dataset.ei)];
+      const s = entry.sets[Number(t.closest('[data-si]').dataset.si)];
+      s.feel = s.feel === t.dataset.v ? '' : t.dataset.v;
+      s.rpe = s.feel ? feelToRpe(s.feel, entry.plan.rpe) : '';
+      persist(); render(); break;
+    }
     case 'add-set': {
       flushInputs();
       const entry = S.state.current.entries[Number(exEl.dataset.ei)]; const last = entry.sets.at(-1) || { w: '', reps: entry.plan.repMin };
-      entry.sets.push({ w: last.w, reps: last.reps, rpe: '', done: false }); persist(); render(); break;
+      entry.sets.push({ w: last.w, reps: last.reps, rpe: '', feel: '', done: false }); persist(); render(); break;
     }
     case 'rest': unlockAudio(); startTimer(Number(t.dataset.sec)); break;
     case 'finish': finishSession(); break;

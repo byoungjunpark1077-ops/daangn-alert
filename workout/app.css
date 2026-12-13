@@ -101,13 +101,22 @@ legend { font-weight: 700; margin-bottom: 8px; font-size: 15px; }
 .ex > small { display: block; }
 .hint { background: var(--warn-soft); border-radius: 10px; padding: 9px 11px; font-size: 13px; line-height: 1.5; margin: 8px 0 0; }
 .sets { margin-top: 8px; }
-.set { display: grid; grid-template-columns: 30px 1fr 1fr 76px 48px; gap: 6px; align-items: center; padding: 4px 0; }
+.set { display: grid; grid-template-columns: 30px 1fr 1fr 52px; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.set:last-child { border-bottom: 0; }
+.set.head { border-bottom: 0; }
+.feelrow { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.feelrow button { font: inherit; font-size: 13.5px; padding: 8px 4px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--ink2); cursor: pointer; }
+.feelrow button.on { font-weight: 700; color: #fff; border-color: transparent; }
+.feelrow button.light.on { background: var(--up); }
+.feelrow button.ok.on { background: var(--accent); }
+.feelrow button.heavy.on { background: var(--down); }
+@media (prefers-color-scheme: dark) { .feelrow button.on { color: #0b1020; } }
 .set.head { font-size: 12px; color: var(--ink2); text-align: center; padding-bottom: 0; }
 .set .n { text-align: center; font-weight: 700; color: var(--ink2); }
-.set input, .set select { margin: 0; text-align: center; padding: 10px 4px; font-variant-numeric: tabular-nums; }
+.set input { margin: 0; text-align: center; padding: 10px 4px; font-variant-numeric: tabular-nums; }
 .check { height: 44px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--bg); font-size: 20px; color: var(--ink2); cursor: pointer; }
 .set.done .check { background: var(--up); border-color: var(--up); color: #fff; }
-.set.done input, .set.done select { background: var(--up-soft); border-color: transparent; }
+.set.done input { background: var(--up-soft); border-color: transparent; }
 .ex-foot { display: flex; gap: 8px; margin-top: 8px; }
 .feel select { margin-top: 6px; }
 
