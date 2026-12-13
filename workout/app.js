@@ -86,6 +86,7 @@ function pastBanner() {
 }
 function matchDay(p) {
   const n = normName(p.day);
+  if (!S.program.days.length) return null;
   const byName = S.program.days.find((d) => normName(d.name) === n) || S.program.days.find((d) => normName(d.name).includes(n) || n.includes(normName(d.name)));
   if (byName) return byName;
   let best = null, hits = 0;
@@ -101,7 +102,11 @@ function importPast(manual) {
   if (!todo.length) { S.state.pastImported = true; persist(); render(); if (manual) toast('이미 가져온 기록이에요'); return; }
   const added = []; let n = 0;
   for (const p of todo) {
-    const day = matchDay(p); if (!day) continue;
+    let day = matchDay(p);
+    if (!day) { // 맞는 운동일이 없으면 새로 만듦
+      day = { id: uid(), name: p.day, goal: /하체/.test(p.day) ? 'strength' : 'hypertrophy', memo: '', exercises: [] };
+      S.program.days.push(day);
+    }
     const date = new Date(p.date).toISOString();
     const goal = dayGoal(day, S.profile);
     const entries = [];
@@ -109,7 +114,10 @@ function importPast(manual) {
       let ex = day.exercises.find((x) => normName(x.name) === normName(name)) || day.exercises.find((x) => coreName(x.name) === coreName(name));
       if (!ex) {
         const g = guessExercise(name);
-        ex = makeExercise(g, S.profile, { memo: memo || (/원암/.test(name.replace(/\s/g, '')) ? '한 팔 기준' : '') }, goal);
+        // 같은 운동일의 같은 종류 종목 처방(세트·횟수 범위·강도·휴식)을 따름
+        const sib = day.exercises.find((x) => x.type === g.type);
+        const like = sib ? { sets: sib.sets, repMin: sib.repMin, repMax: sib.repMax, rpe: sib.rpe, rest: sib.rest } : {};
+        ex = makeExercise(g, S.profile, { ...like, memo: memo || (/원암/.test(name.replace(/\s/g, '')) ? '한 팔 기준' : '') }, goal);
         day.exercises.push(ex); added.push(ex.name);
       }
       const sets = raw.map(([w, r, f]) => ({ w: w ?? 0, reps: r, rpe: null, feel: '', done: true, ...(f === 'w' ? { warmup: true } : {}) }));
@@ -127,6 +135,10 @@ function importPast(manual) {
         decision: d, sets,
       });
     }
+    // 운동일 종목 순서를 실제로 한 순서로 (안 한 종목은 뒤로)
+    const did = entries.map((e) => e.exId);
+    day.exercises = [...did.map((id) => day.exercises.find((x) => x.id === id)).filter(Boolean), ...day.exercises.filter((x) => !did.includes(x.id))];
+    day.orderNote = ''; day.orderReasons = {}; day.prevOrder = null;
     S.sessions.push({ id: p.id, date, finishedAt: date, dayId: day.id, dayName: day.name, dayGoal: goal, deload: false, feeling: '', imported: true, entries });
     n++;
   }
@@ -930,7 +942,7 @@ function viewSettings() {
       <p class="muted small">기록은 이 기기에만 있어요. 폰을 바꾸기 전에 파일로 저장해 두세요.</p>
       <div class="btns"><button class="btn" data-act="export">백업 파일 저장</button><label class="btn">불러오기<input type="file" id="import" accept="application/json,.json" hidden></label></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v11 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1091,6 +1103,8 @@ if (S.program && !S.state.migWeights) {
 }
 if (S.state.current) keepAwake(true);
 render();
+// 지난 기록은 앱을 열 때 자동으로 한 번 가져옴
+if (S.program && !S.state.current && pastLeft().length && !S.state.pastImported) importPast(false);
 // 운동 중 화면을 다시 열었는데 AI 확인이 끊겼으면 다시 묻기
 if (S.state.current?.ai === 'loading' && S.apiKey) askAiToday();
 
