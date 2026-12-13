@@ -1,6 +1,6 @@
 import {
   GOALS, LEVELS, LIBRARY, EQUIPMENT, SPLITS, guessExercise, FEEL, feelToRpe, feelOf, effortTxt, uid, roundTo, makeExercise, templateProgram, dayGoal,
-  decide, suggestReps, deloadPlan, deloadDue, e1rm, sessionVolume, workSets, warmupLevels, warmupSets, snapWeight, stackTxt,
+  decide, suggestReps, deloadPlan, deloadDue, e1rm, sessionVolume, workSets, warmupLevels, warmupSets, snapWeight, stackTxt, adjustNext,
 } from './engine.js';
 import { PAST } from './my-history.js';
 import { generateProgram, reviewTraining, planToday, arrangeDay } from './ai.js';
@@ -14,7 +14,7 @@ const S = {
   profile: load('profile', null),
   program: load('program', null),
   sessions: load('sessions', []), // 최신순
-  state: { sessionsSinceDeload: 0, deloadLeft: 0, current: null, lastReview: null, draftProgram: null, selectedDayId: null, aiAuto: true, feeling: '', warmups: true, pastImported: false, ...load('state', {}) },
+  state: { removedNames: ['덤벨레터럴레이즈'], sessionsSinceDeload: 0, deloadLeft: 0, current: null, lastReview: null, draftProgram: null, selectedDayId: null, aiAuto: true, feeling: '', warmups: true, pastImported: false, ...load('state', {}) },
   apiKey: localStorage.getItem(K + 'apikey') || '',
   tab: 'today',
   busy: null,
@@ -71,7 +71,7 @@ function historyFor(exId) {
   const out = [];
   for (const s of S.sessions) {
     const e = s.entries.find((x) => x.exId === exId);
-    if (e && e.sets.some((x) => x.done && !x.warmup)) out.push({ date: s.date, sets: e.sets, action: e.decision?.action, reason: e.decision?.reason, deload: s.deload });
+    if (e && e.sets.some((x) => x.done && !x.warmup)) out.push({ date: s.date, sets: e.sets, action: e.decision?.action, reason: e.decision?.reason, nextReps: e.decision?.nextReps, deload: s.deload });
   }
   return out;
 }
@@ -100,7 +100,7 @@ function importPast(manual) {
   if (!S.program) return;
   const todo = pastLeft().sort((a, b) => (a.date < b.date ? -1 : 1));
   if (!todo.length) { S.state.pastImported = true; persist(); render(); if (manual) toast('이미 가져온 기록이에요'); return; }
-  const added = []; let n = 0;
+  const added = []; const newDays = []; let n = 0;
   for (const p of todo) {
     let day = matchDay(p);
     if (!day) { // 맞는 운동일이 없으면 새로 만듦
@@ -112,7 +112,13 @@ function importPast(manual) {
     const entries = [];
     for (const [name, raw, memo] of p.entries) {
       let ex = day.exercises.find((x) => normName(x.name) === normName(name)) || day.exercises.find((x) => coreName(x.name) === coreName(name));
+      if (!ex && (S.state.removedNames || []).includes(normName(name))) {
+        // 뺀 종목: 기록에만 남기고 프로그램에는 다시 넣지 않음
+        entries.push({ exId: `removed:${normName(name)}`, name, eq: guessExercise(name).eq, memo: '', plan: {}, sets: raw.map(([w, r, f]) => ({ w: w ?? 0, reps: r, rpe: null, feel: '', done: true, ...(f === 'w' ? { warmup: true } : {}) })) });
+        continue;
+      }
       if (!ex) {
+        if (!newDays.includes(day.id)) newDays.push(day.id);
         const g = guessExercise(name);
         // 같은 운동일의 같은 종류 종목 처방(세트·횟수 범위·강도·휴식)을 따름
         const sib = day.exercises.find((x) => x.type === g.type);
@@ -135,10 +141,6 @@ function importPast(manual) {
         decision: d, sets,
       });
     }
-    // 운동일 종목 순서를 실제로 한 순서로 (안 한 종목은 뒤로)
-    const did = entries.map((e) => e.exId);
-    day.exercises = [...did.map((id) => day.exercises.find((x) => x.id === id)).filter(Boolean), ...day.exercises.filter((x) => !did.includes(x.id))];
-    day.orderNote = ''; day.orderReasons = {}; day.prevOrder = null;
     S.sessions.push({ id: p.id, date, finishedAt: date, dayId: day.id, dayName: day.name, dayGoal: goal, deload: false, feeling: '', imported: true, entries });
     n++;
   }
@@ -147,6 +149,8 @@ function importPast(manual) {
   S.state.pastImported = true; S.state.selectedDayId = null;
   persist(); render();
   toast(`지난 기록 ${n}회를 가져왔어요${added.length ? ` · 새 종목 ${added.length}개 추가` : ''}`);
+  // 새 종목이 들어간 운동일은 AI 트레이너가 순서를 다시 정함
+  if (S.apiKey && newDays.length) (async () => { for (const id of newDays) await reorderDay(id); })();
 }
 
 const lastDoneFor = (dayId) => S.sessions.find((s) => s.dayId === dayId)?.date || null;
@@ -167,11 +171,19 @@ function selectedDay() {
 // 규칙 엔진의 오늘 판단 (지난번 운동 끝날 때 정해 둔 것)
 function engineVerdict(ex) {
   if (ex.pending) return { key: 'find', weight: null, reason: 'AI 트레이너가 처방을 정하고 있어요.' };
-  if (ex.estimated && ex.weight != null && !historyFor(ex.id).length) return { key: 'find', weight: ex.weight, reason: `AI가 추정한 시작 무게예요. 첫 세트를 해 보고 ${ex.repMin}~${ex.repMax}회를 ${effortTxt(ex.rpe)} 할 수 있게 맞춰 주세요.${ex.tip ? ` ${ex.tip}` : ''}` };
-  if (ex.weight == null) return { key: 'find', weight: null, reason: `기록이 없어요. ${ex.repMin}~${ex.repMax}회를 ${effortTxt(ex.rpe)} 할 수 있는 무게를 찾아 적어 주세요.` };
+  if (ex.estimated && ex.weight != null && !historyFor(ex.id).length) return { key: 'find', weight: ex.weight, reason: `AI가 추정한 시작 무게예요. 첫 세트 ${ex.repMin}회를 해 보고 '쉬움·적당·힘듦'을 누르면 다음 세트부터 맞춰 드려요.${ex.tip ? ` ${ex.tip}` : ''}` };
+  if (ex.weight == null) return { key: 'find', weight: null, reason: `처음 하는 종목이에요. ${ex.repMin}회를 ${effortTxt(ex.rpe)} 할 수 있을 것 같은 무게를 적고 시작하세요. 느낌을 누르면 다음 세트부터 맞춰 드려요.` };
   const last = historyFor(ex.id)[0];
   if (!last || !last.action || last.action === 'skip') return { key: 'hold', weight: ex.weight, reason: '정해 둔 무게로 시작해요.' };
   return { key: last.action, weight: ex.weight, reason: last.reason || '' };
+}
+
+// 오늘 세트마다 할 정확한 횟수: 지난번 끝날 때 정해 둔 횟수 → 없으면 지난 기록 +1 → 없으면 최소 횟수
+function plannedReps(ex, deload) {
+  if (ex.weight == null) return Array(ex.sets).fill(ex.repMin);
+  const last = historyFor(ex.id)[0];
+  if (!deload && last?.nextReps) return Array(ex.sets).fill(last.nextReps);
+  return suggestReps(ex, last?.sets);
 }
 
 /* ---------- 렌더 ---------- */
@@ -187,7 +199,7 @@ function flushInputs() {
 }
 
 function render() {
-  flushInputs();
+  // 입력값은 칠 때마다 저장되므로(아래 input 이벤트) 여기서 화면 값을 다시 읽지 않음 — 읽으면 AI·자동 조정 값이 덮임
   if (!S.profile) return renderOnboarding();
   if (!S.program) return renderStartChoice();
   const tabs = [['today', '오늘', '🏋️'], ['program', '프로그램', '📋'], ['history', '기록', '📈'], ['coach', 'AI 트레이너', '✨'], ['settings', '설정', '⚙️']];
@@ -314,8 +326,8 @@ function showCriteria() {
     <ul class="crit">${Object.values(FEEL).map((f) => `<li><b>${f.label}</b> ${f.hint}</li>`).join('')}</ul>
     <h4>2. 매 운동 끝: 규칙 엔진 (인터넷 없이)</h4>
     <ul class="crit">
-      <li><b class="c-up">▲ 증량</b> 모든 세트에서 횟수 <b>상한</b>을 '가벼움'이나 '적당함'으로 채움 → 증량 단위만큼 (모두 '가벼움'이면 두 단계)</li>
-      <li><b>↻ 같은 무게 한 번 더</b> 상한은 채웠지만 '무거움'인 세트가 있었음 / 하한을 못 채운 세트가 절반 이상(첫 번째)</li>
+      <li><b class="c-up">▲ 증량</b> 모든 세트에서 횟수 <b>상한</b>을 '쉬움'이나 '적당'으로 채움 → 증량 단위만큼 (모두 '쉬움'이면 두 단계)</li>
+      <li><b>↻ 같은 무게 한 번 더</b> 상한은 채웠지만 '힘듦'인 세트가 있었음 / 하한을 못 채운 세트가 절반 이상(첫 번째)</li>
       <li><b class="c-more">＋ 횟수 늘리기</b> 범위 안 → 같은 무게로 세트당 1회 더</li>
       <li><b class="c-down">▼ 감량</b> 하한 미달이 <b>두 번 연속</b> → 약 10% 내림</li>
       <li><b>디로드</b> 초급 8주·중급 6주·고급 5주마다 세트 절반, 가볍게</li>
@@ -357,9 +369,9 @@ function viewToday() {
         const ev = engineVerdict(ex0); const last = historyFor(ex0.id)[0];
         return `<div class="preview">
           <div class="p-name"><b>${esc(ex.name)}</b> <span class="eq">${eqLabel(ex.eq)}</span>${ex.memo ? `<small class="memo">${esc(ex.memo)}</small>` : ''}</div>
-          <small class="muted">${ex.sets}세트 × ${ex.repMin}–${ex.repMax}회 · ${effortTxt(ex.rpe)} · 휴식 ${restTxt(ex.rest)}</small>
+          <small class="muted">휴식 ${restTxt(ex.rest)}</small>
           ${last ? `<small class="last">지난번(${daysAgo(last.date)}) ${esc(setsTxt(last.sets))}</small>` : ''}
-          ${verdictBlock(deload ? 'hold' : ev.key, ev.weight, null, deload ? '디로드라 같은 무게로 가볍게.' : ev.reason)}
+          ${verdictBlock(deload ? 'hold' : ev.key, ev.weight, ev.weight == null ? null : plannedReps(ex, deload)[0], deload ? '디로드라 같은 무게로 가볍게.' : ev.reason, '', ex.sets)}
         </div>`; }).join('') || '<p class="muted">종목이 없어요. 프로그램 탭에서 추가하세요.</p>'}
     </section>
     <div class="card feel"><b>오늘 컨디션</b>${aiOn ? ' <small class="muted">(AI가 판단에 반영해요)</small>' : ''}
@@ -379,7 +391,7 @@ function startSession() {
     entries: day.exercises.map((ex0, i) => {
       const ex = deload ? deloadPlan(ex0) : ex0;
       const hist = historyFor(ex0.id);
-      const reps = ex.weight == null ? Array(ex.sets).fill(ex.repMin) : suggestReps(ex, hist[0]?.sets);
+      const reps = plannedReps(ex, deload);
       const wu = S.state.warmups !== false ? levels[i] : null;
       return {
         exId: ex.id, name: ex.name, eq: ex.eq, memo: ex.memo || '', type: ex.type, wu,
@@ -458,13 +470,13 @@ function viewSession(cur) {
       <section class="card ex" data-ei="${ei}">
         <div class="ex-head"><h3>${esc(e.name)}</h3><span class="eq">${eqLabel(e.eq)}</span></div>
         ${e.memo ? `<small class="memo">${esc(e.memo)}</small>` : ''}
-        <small class="muted">${e.plan.sets}세트 × ${e.plan.repMin}–${e.plan.repMax}회 · ${effortTxt(e.plan.rpe)}</small>
+        <small class="muted">표시된 무게·횟수대로 하고, 세트가 끝나면 쉬움 · 적당 · 힘듦 중 하나를 눌러 주세요 · 휴식 ${restTxt(e.plan.rest)}</small>
         ${last ? `<small class="last">지난번(${daysAgo(last.date)}) ${esc(setsTxt(last.sets))}</small>` : ''}
         ${ai ? verdictBlock(ai.key, ai.weight, ai.reps, ai.reason, '✨ AI', ai.sets)
-          : verdictBlock(cur.deload ? 'hold' : en.key, en.weight, null, cur.deload ? '디로드라 같은 무게로 가볍게.' : en.reason)}
+          : verdictBlock(cur.deload ? 'hold' : en.key, en.weight, work[0]?.reps || null, cur.deload ? '디로드라 같은 무게로 가볍게.' : en.reason, '', work.length)}
         ${ai && (ai.key !== en.key || ai.weight !== en.weight) ? `<small class="muted engine-note">규칙 엔진: ${V[en.key]?.label || ''} ${en.weight == null ? '' : kg(en.weight)}</small>` : ''}
         ${showAiApply ? '<button class="btn tiny" data-act="apply-ai">AI 처방으로 채우기</button>' : ''}
-        ${e.plan.weight == null && !ai?.weight ? `<p class="hint">가볍게 몸을 푼 뒤 <b>${e.plan.repMin}~${e.plan.repMax}회를 ${effortTxt(e.plan.rpe)}</b> 할 수 있는 무게를 적어 주세요. 다음부터는 앱이 정해 줘요.</p>` : ''}
+        ${e.plan.weight == null && !ai?.weight ? `<p class="hint">가볍게 몸을 푼 뒤 <b>${e.plan.repMin}회를 ${effortTxt(e.plan.rpe)}</b> 할 수 있을 것 같은 무게를 적어 주세요. 다음부터는 트레이너가 정해 줘요.</p>` : ''}
         <div class="sets">
           <div class="set head"><span>세트</span><span>${EQUIPMENT[e.eq]?.perSide ? 'kg (한쪽)' : 'kg'}</span><span>횟수</span><span></span></div>
           ${e.sets.map((s, si) => s.warmup ? `
@@ -583,7 +595,7 @@ function viewProgram() {
     <header class="top"><div><small>${p.source === 'ai' ? '✨ AI가 짠 프로그램' : '내 프로그램'}</small><h2>${esc(p.name)}</h2></div>
       <button class="btn tiny" data-act="criteria">판단 기준</button></header>
     ${p.notes ? `<p class="notes">${esc(p.notes)}</p>` : ''}
-    <p class="muted small">세트마다 느낌(가벼움·적당함·무거움)을 눌러 주면 판단이 정확해져요. 운동일을 누르면 이름·목표·메모를, 종목을 누르면 기구·횟수·무게를 바꿀 수 있어요.</p>
+    <p class="muted small">세트마다 느낌(쉬움·적당·힘듦)을 눌러 주면 판단이 정확해져요. 운동일을 누르면 이름·목표·메모를, 종목을 누르면 기구·횟수·무게를 바꿀 수 있어요.</p>
     ${p.days.map((d, di) => `
       <section class="card day" data-di="${di}">
         <button class="day-head as-btn" data-act="edit-day"><h3>${esc(d.name)} <span class="goal-tag">${GOALS[dayGoal(d, S.profile)].label}</span></h3><span class="muted small">설정 ›</span></button>
@@ -592,7 +604,7 @@ function viewProgram() {
         ${d.orderNote ? `<div class="notice ai small">✨ ${esc(d.orderNote)} ${d.prevOrder ? '<button class="btn tiny" data-act="undo-order">되돌리기</button>' : ''}</div>` : ''}
         ${d.exercises.map((ex, xi) => `
           <button class="plan-row as-btn" data-act="edit-ex" data-xi="${xi}">
-            <div><b><span class="ord">${xi + 1}</span>${esc(ex.name)}</b> <span class="eq">${eqLabel(ex.eq)}</span>${d.orderReasons?.[ex.id] ? `<small class="why">↳ ${esc(d.orderReasons[ex.id])}</small>` : ''}<small>${ex.sets}×${ex.repMin}–${ex.repMax} · ${effortTxt(ex.rpe)} · ${stackTxt(ex) || `+${ex.inc}kg씩`}${ex.memo ? ` · ${esc(ex.memo)}` : ''}</small></div>
+            <div><b><span class="ord">${xi + 1}</span>${esc(ex.name)}</b> <span class="eq">${eqLabel(ex.eq)}</span>${d.orderReasons?.[ex.id] ? `<small class="why">↳ ${esc(d.orderReasons[ex.id])}</small>` : ''}<small>다음 ${ex.weight == null ? '무게 찾기' : `${kg(ex.weight)} × ${plannedReps(ex)[0]}회`} × ${ex.sets}세트 · ${stackTxt(ex) || `+${ex.inc}kg씩`}${ex.memo ? ` · ${esc(ex.memo)}` : ''}</small></div>
             <div class="w">${ex.pending ? '<span class="tag">✨ 정하는 중</span>' : ex.weight == null ? '<span class="tag">무게 찾기</span>' : `${kg(ex.weight)}${ex.estimated ? '<small>AI 추정</small>' : ''}`}</div>
           </button>`).join('')}
         <div class="btns"><button class="btn tiny" data-act="add-ex">+ 종목 추가</button>
@@ -723,7 +735,7 @@ function editExercise(di, xi) {
       if (![...form.rpe.options].some((o) => Number(o.value) === d.rpe)) form.rpe.add(new Option(effortTxt(d.rpe), d.rpe));
       form.rpe.value = String(d.rpe);
     };
-    m.querySelector('[data-del]').onclick = () => { if (confirm(`${ex.name}을(를) 뺄까요?`)) { day.exercises.splice(xi, 1); persist(); close(); render(); } };
+    m.querySelector('[data-del]').onclick = () => { if (confirm(`${ex.name}을(를) 뺄까요?`)) { day.exercises.splice(xi, 1); S.state.removedNames = [...new Set([...(S.state.removedNames || []), normName(ex.name)])]; persist(); close(); render(); } };
     m.querySelectorAll('[data-move]').forEach((b) => b.onclick = () => {
       const list = day.exercises; const to = xi + Number(b.dataset.move);
       if (to < 0 || to >= list.length) return;
@@ -871,6 +883,7 @@ function viewCoach() {
   return `
     <header class="top"><h2>✨ AI 트레이너</h2><button class="btn tiny" data-act="criteria">판단 기준</button></header>
     <section class="card">
+      <label class="checkline"><input type="checkbox" id="free-w" ${S.profile.freeWeights ? 'checked' : ''}> 덤벨·바벨 운동도 추천받기 <small class="muted">(끄면 AI가 머신으로만 추천)</small></label>
       <label class="checkline"><input type="checkbox" id="ai-auto" ${S.state.aiAuto ? 'checked' : ''}> 운동 시작할 때 AI가 오늘 무게를 확인 <small class="muted">(시작할 때마다 1회 호출)</small></label>
     </section>
     <section class="card">
@@ -942,7 +955,7 @@ function viewSettings() {
       <p class="muted small">기록은 이 기기에만 있어요. 폰을 바꾸기 전에 파일로 저장해 두세요.</p>
       <div class="btns"><button class="btn" data-act="export">백업 파일 저장</button><label class="btn">불러오기<input type="file" id="import" accept="application/json,.json" hidden></label></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v11 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v12 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -953,6 +966,8 @@ function afterRender() {
   if (he) he.onchange = () => { S.histEx = he.value; render(); };
   const auto = $('#ai-auto');
   if (auto) auto.onchange = () => { S.state.aiAuto = auto.checked; persist(); };
+  const fw = $('#free-w');
+  if (fw) fw.onchange = () => { S.profile.freeWeights = fw.checked; persist(); toast(fw.checked ? '이제 덤벨·바벨 운동도 추천해요' : '머신으로만 추천해요'); };
   const warm = $('#warm-auto');
   if (warm) warm.onchange = () => { S.state.warmups = warm.checked; persist(); };
   const imp = $('#import');
@@ -1007,10 +1022,19 @@ app.addEventListener('click', (e) => {
     case 'set-feel': {
       flushInputs();
       const entry = S.state.current.entries[Number(exEl.dataset.ei)];
-      const s = entry.sets[Number(t.closest('[data-si]').dataset.si)];
-      s.feel = s.feel === t.dataset.v ? '' : t.dataset.v;
-      s.rpe = s.feel ? feelToRpe(s.feel, entry.plan.rpe) : '';
-      persist(); render(); break;
+      const si = Number(t.closest('[data-si]').dataset.si); const s = entry.sets[si]; const v = t.dataset.v;
+      if (s.feel === v) { s.feel = ''; s.rpe = ''; persist(); render(); break; }
+      if (!s.done && String(s.w ?? '').trim() === '') return toast('무게를 적어 주세요');
+      // 느낌을 누르면 그 세트는 끝난 것으로 보고, 남은 세트를 바로 조정 (세트마다 한 번만)
+      unlockAudio();
+      const wasDone = s.done;
+      s.feel = v; s.rpe = feelToRpe(v, entry.plan.rpe); s.done = true; entry.touched = true;
+      let msg = '';
+      if (!s.adjusted) { msg = adjustNext({ eq: entry.eq, ...entry.plan }, entry.sets, si, v); s.adjusted = true; }
+      persist(); render();
+      if (!wasDone) startTimer(entry.plan.rest);
+      if (msg) toast(msg);
+      break;
     }
     case 'add-set': {
       flushInputs();
@@ -1075,6 +1099,13 @@ app.addEventListener('click', (e) => {
   }
 });
 
+// 칠 때마다 세트 값 저장
+app.addEventListener('input', (e) => {
+  const f = e.target.dataset.f; if (!f || !S.state.current) return;
+  const ei = Number(e.target.closest('[data-ei]')?.dataset.ei), si = Number(e.target.closest('[data-si]')?.dataset.si);
+  const s = S.state.current.entries[ei]?.sets[si]; if (s) s[f] = e.target.value;
+});
+
 // 세트 입력: 값만 저장(키보드 유지). 1세트 무게를 바꾸면 아직 안 한 뒷세트도 따라감
 app.addEventListener('change', (e) => {
   const f = e.target.dataset.f; if (!f || !S.state.current) return;
@@ -1093,6 +1124,12 @@ app.addEventListener('change', (e) => {
 // 예전 버전 데이터 이어받기: 운동일 목표·메모, 종목 메모
 if (S.program) for (const d of S.program.days) { d.goal ||= S.profile?.goal; d.memo ??= ''; for (const ex of d.exercises) ex.memo ??= ''; }
 // 한 번만: 원판 머신은 한쪽 2.5kg씩 / 5의 배수가 아닌 핀 머신 무게(47, 26 등)는 7kg 스택 + 2.5kg 추가판 2개로 봄
+// 한 번만: 사용자가 머신 위주로 하겠다고 해서 덤벨 레터럴 레이즈를 뺌
+if (S.program && !S.state.migNoLateral) {
+  for (const d of S.program.days) d.exercises = d.exercises.filter((x) => normName(x.name) !== normName('덤벨 레터럴 레이즈'));
+  S.state.removedNames = [...new Set([...(S.state.removedNames || []), normName('덤벨 레터럴 레이즈')])];
+  S.state.migNoLateral = true; persist();
+}
 if (S.program && !S.state.migWeights) {
   for (const d of S.program.days) for (const ex of d.exercises) {
     if (ex.eq === 'plate' && ex.inc === 5) ex.inc = 2.5;

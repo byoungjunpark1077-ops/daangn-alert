@@ -1,4 +1,4 @@
-// 증량 엔진: 목표별 기본 처방 + 이중 점진 과부하(횟수 → 무게) + 세트 느낌(가벼움/적당함/무거움) 반영 + 정체 시 감량·디로드
+// 증량 엔진: 목표별 기본 처방 + 이중 점진 과부하(횟수 → 무게) + 세트 느낌(쉬움/적당/힘듦) 반영 + 정체 시 감량·디로드
 // 내부 계산은 RPE(10 = 한계, 8 = 2회 남음)로 하고, 화면에는 말로만 보여 줌
 // 화면과 상관없는 순수 계산만 있습니다. (node로도 테스트 가능)
 
@@ -120,7 +120,6 @@ export const SPLITS = [
         M('해머 스트렝스 인클라인 체스트 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20 }),
         M('펙 플라이 머신', 'isolation', 'machine', 7, { sets: 4, repMin: 10, repMax: 15, rest: 75, weight: 26, memo: '해머 스트렝스 핀 머신', stack: 7, addOn: 2 }),
         M('해머 스트렝스 숄더 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20 }),
-        M('덤벨 레터럴 레이즈', 'isolation', 'dumbbell', 1, { sets: 4, repMin: 10, repMax: 15, rest: 60, weight: 6, memo: '덤벨이 2kg 단위면 증량 단위를 2로' }),
         M('벤트 오버 레터럴 레이즈 머신', 'isolation', 'machine', 2.5, { sets: 4, repMin: 10, repMax: 15, rest: 60, weight: 10 }),
       ] },
     ],
@@ -168,11 +167,11 @@ const TEMPLATES = {
   ],
 };
 
-// 세트 느낌: 사용자는 가벼움/적당함/무거움만 고르고, 계산은 종목의 목표 강도(RPE)에 맞춰 숫자로 바꿔서 함
+// 세트 느낌: 사용자는 쉬움/적당/힘듦만 고르고, 계산은 종목의 목표 강도(RPE)에 맞춰 숫자로 바꿔서 함
 export const FEEL = {
-  light: { label: '가벼움', hint: '3회 이상 더 할 수 있었어요' },
-  ok: { label: '적당함', hint: '목표만큼 힘들었어요 (한두 번 더 가능)' },
-  heavy: { label: '무거움', hint: '겨우 했거나 더는 못 했어요' },
+  light: { label: '쉬움', hint: '3회 이상 더 할 수 있었어요' },
+  ok: { label: '적당', hint: '목표만큼 힘들었어요 (한두 번 더 가능)' },
+  heavy: { label: '힘듦', hint: '겨우 했거나 더는 못 했어요' },
 };
 export function feelToRpe(feel, target = 8) {
   if (feel === 'light') return Math.max(5, target - 2);
@@ -329,6 +328,23 @@ export function workingWeight(sets) {
  * 반환: { action: up|up2|hold|more|down|skip, nextWeight, failStreak, reason }
  */
 export function decide(ex, sets, opts = {}) {
+  const d = decideCore(ex, sets, opts);
+  // 다음 운동 때 세트마다 할 정확한 횟수
+  const done = workSets(sets);
+  const atW = done.filter((s) => Number(s.w) === workingWeight(done));
+  const base = atW.length ? Math.round(atW.reduce((a, s) => a + Number(s.reps), 0) / atW.length) : ex.repMin;
+  const heavy = done.some((s) => feelOf(s) === 'heavy');
+  const easy = done.length && done.every((s) => feelOf(s) === 'light');
+  const lim = (r) => Math.max(ex.repMin, Math.min(ex.repMax, r));
+  d.nextReps = ({
+    up: ex.repMin, up2: ex.repMin, down: lim(ex.repMin + 2), skip: null,
+    hold: lim(base), more: lim(base + (heavy ? 0 : easy ? 2 : 1)),
+  })[d.action] ?? null;
+  if (opts.deload) d.nextReps = null;
+  return d;
+}
+
+function decideCore(ex, sets, opts = {}) {
   const done = workSets(sets);
   const cur = ex.weight;
   if (opts.deload) {
@@ -357,13 +373,13 @@ export function decide(ex, sets, opts = {}) {
       return {
         action: big ? 'up2' : 'up', nextWeight: next, failStreak: 0,
         reason: (big
-          ? `${ex.sets}세트 모두 ${ex.repMax}회를 채웠고 모두 가벼웠어요. 두 단계 올려 ${fmt(next)}부터 ${ex.repMin}회 이상을 목표로 하세요.`
+          ? `${ex.sets}세트 모두 ${ex.repMax}회를 채웠고 모두 쉬웠어요. 두 단계 올려 ${fmt(next)}부터 ${ex.repMin}회 이상을 목표로 하세요.`
           : `${ex.sets}세트 모두 ${ex.repMax}회를 채웠어요. ${fmt(next)}로 올리고 다시 ${ex.repMin}회부터 쌓아 가세요.`) + jumpNote,
       };
     }
     return {
       action: 'hold', nextWeight: w, failStreak: 0,
-      reason: `횟수는 다 채웠지만 무거웠어요. 같은 무게로 한 번 더 '적당함'으로 채우면 올립니다.`,
+      reason: `횟수는 다 채웠지만 힘들었어요. 같은 무게로 한 번 더 '적당'으로 채우면 올립니다.`,
     };
   }
 
@@ -383,12 +399,19 @@ export function decide(ex, sets, opts = {}) {
     };
   }
 
-  // 3) 범위 안 → 같은 무게로 횟수 늘리기
+  // 3) 범위 안 → 같은 무게로 횟수 늘리기 (모두 쉬웠고 범위 중간 이상이면 바로 증량)
   const easy = rpe != null && rpe <= target - 2 && done.every((s) => s.reps >= ex.repMin);
+  if (easy && allSets && done.every((s) => s.reps >= (ex.repMin + ex.repMax) / 2)) {
+    const next = stepUp(ex, w, 1);
+    return {
+      action: 'up', nextWeight: next, failStreak: 0,
+      reason: `모든 세트가 쉬웠어요. 횟수를 더 늘리기보다 ${fmt(next)}로 올려요.`,
+    };
+  }
   return {
     action: 'more', nextWeight: w, failStreak: 0,
     reason: easy
-      ? `가벼웠어요. 같은 무게로 세트마다 2회씩 더 해서 ${ex.repMax}회에 빨리 도달하세요.`
+      ? `쉬웠어요. 같은 무게로 세트마다 2회씩 더 해서 ${ex.repMax}회에 빨리 도달하세요.`
       : `총 ${totalReps}회. 같은 무게로 세트마다 1회씩 더 늘려 ${ex.sets}세트 × ${ex.repMax}회를 채우면 증량합니다.`,
   };
 }
@@ -467,4 +490,35 @@ export function warmupSets(ex, workWeight, level, goal) {
     out.push({ w: kg, reps, rpe: '', feel: '', done: false, warmup: true });
   }
   return out;
+}
+
+/**
+ * 운동 중: 방금 한 세트 느낌으로 남은 세트를 바로 조정 (sets는 그 자리에서 바뀜)
+ * 힘듦 → 다음 세트 2회 줄임 (이미 최소 횟수면 무게 한 단계 내림)
+ * 쉬움 → 다음 세트 무게 한 단계 올림 (한 단계가 12%보다 크면 대신 2회 늘림)
+ * 반환: 사용자에게 보여 줄 한 줄, 바뀐 게 없으면 ''
+ */
+export function adjustNext(plan, sets, si, feel) {
+  const cur = sets[si]; if (!cur || cur.warmup) return '';
+  const rest = sets.slice(si + 1).filter((s) => !s.done && !s.warmup);
+  const w = Number(cur.w) || 0, r = Number(cur.reps) || 0;
+  if (!rest.length || !r || feel === 'ok' || !feel) return '';
+  const ex = { ...plan };
+  if (feel === 'heavy') {
+    const nr = r - 2;
+    if (nr >= plan.repMin) { for (const s of rest) s.reps = Math.min(Number(s.reps) || nr, nr); return `힘들었으니 다음 세트는 ${nr}회로 줄였어요`; }
+    if (w > 0) {
+      const nw = floorWeight(ex, w - 0.01);
+      if (nw > 0 && nw < w) { for (const s of rest) { s.w = nw; s.reps = r; } return `힘들었으니 다음 세트는 ${nw}kg로 낮췄어요`; }
+    }
+    return '';
+  }
+  if (feel === 'light' && w > 0) {
+    const nw = stepUp(ex, w, 1);
+    if ((nw - w) / w <= 0.12) { for (const s of rest) s.w = Math.max(Number(s.w) || 0, nw); return `쉬웠으니 다음 세트는 ${nw}kg로 올렸어요`; }
+    const nr = Math.min(plan.repMax + 2, r + 2);
+    for (const s of rest) s.reps = Math.max(Number(s.reps) || 0, nr);
+    return `쉬웠으니 다음 세트는 ${nr}회로 늘렸어요`;
+  }
+  return '';
 }
