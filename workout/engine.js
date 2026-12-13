@@ -35,7 +35,8 @@ export const LEVELS = {
 export const EQUIPMENT = {
   barbell: { label: '바벨', step: 2.5 },
   dumbbell: { label: '덤벨', step: 2 },
-  machine: { label: '머신', step: 5 },
+  machine: { label: '머신(핀 꽂는)', step: 5 },
+  plate: { label: '원판 머신(해머 등)', step: 2.5 },
   cable: { label: '케이블', step: 2.5 },
   smith: { label: '스미스머신', step: 2.5 },
   bodyweight: { label: '맨몸(+중량)', step: 2.5 },
@@ -55,13 +56,24 @@ export const LIBRARY = [
   { id: 'legcurl', name: '라잉 레그컬', type: 'isolation', body: 'lower', eq: 'machine', inc: 5 },
   { id: 'calf', name: '스탠딩 카프 레이즈', type: 'isolation', body: 'lower', eq: 'machine', inc: 5 },
   { id: 'smithsquat', name: '스미스 스쿼트', type: 'compound', body: 'lower', eq: 'smith', inc: 5 },
-  { id: 'hacksquat', name: '핵 스쿼트', type: 'compound', body: 'lower', eq: 'machine', inc: 5 },
+  { id: 'hacksquat', name: '핵 스쿼트', type: 'compound', body: 'lower', eq: 'plate', inc: 5 },
+  { id: 'vsquat', name: '리버스 브이 스쿼트', type: 'compound', body: 'lower', eq: 'plate', inc: 5 },
+  { id: 'pendulum', name: '펜듈럼 스쿼트', type: 'compound', body: 'lower', eq: 'plate', inc: 5 },
+  { id: 'seatedcurl', name: '시티드 레그컬', type: 'isolation', body: 'lower', eq: 'machine', inc: 5 },
+  { id: 'abductor', name: '힙 어브덕션 머신', type: 'isolation', body: 'lower', eq: 'machine', inc: 5 },
   { id: 'lunge', name: '덤벨 워킹 런지', type: 'compound', body: 'lower', eq: 'dumbbell', inc: 2 },
   { id: 'stepup', name: '덤벨 스텝업', type: 'compound', body: 'lower', eq: 'dumbbell', inc: 2 },
   { id: 'bench', name: '바벨 벤치프레스', type: 'compound', body: 'upper', eq: 'barbell', inc: 2.5 },
   { id: 'incdb', name: '인클라인 덤벨 프레스', type: 'compound', body: 'upper', eq: 'dumbbell', inc: 2 },
   { id: 'ohp', name: '오버헤드 프레스', type: 'compound', body: 'upper', eq: 'barbell', inc: 2.5 },
   { id: 'chestpress', name: '체스트 프레스 머신', type: 'compound', body: 'upper', eq: 'machine', inc: 5 },
+  { id: 'hsbench', name: '해머 벤치 프레스', type: 'compound', body: 'upper', eq: 'plate', inc: 2.5 },
+  { id: 'hsincline', name: '해머 스트렝스 인클라인 체스트 프레스', type: 'compound', body: 'upper', eq: 'plate', inc: 2.5 },
+  { id: 'hsshoulder', name: '해머 스트렝스 숄더 프레스', type: 'compound', body: 'upper', eq: 'plate', inc: 2.5 },
+  { id: 'hsrow', name: '해머 스트렝스 원 암 하이 로우', type: 'compound', body: 'upper', eq: 'plate', inc: 2.5 },
+  { id: 'hspulldown', name: '해머 스트렝스 원 암 와이드 풀다운', type: 'compound', body: 'upper', eq: 'plate', inc: 2.5 },
+  { id: 'mtsrow', name: '해머 스트렝스 MTS 원 암 로우', type: 'compound', body: 'upper', eq: 'machine', inc: 2.5 },
+  { id: 'rearmachine', name: '벤트 오버 레터럴 레이즈 머신', type: 'isolation', body: 'upper', eq: 'machine', inc: 2.5 },
   { id: 'dbshoulder', name: '덤벨 숄더 프레스', type: 'compound', body: 'upper', eq: 'dumbbell', inc: 2 },
   { id: 'row', name: '바벨 로우', type: 'compound', body: 'upper', eq: 'barbell', inc: 2.5 },
   { id: 'latpull', name: '랫 풀다운', type: 'compound', body: 'upper', eq: 'cable', inc: 5 },
@@ -86,7 +98,33 @@ export const LIBRARY = [
 const LIB = Object.fromEntries(LIBRARY.map((e) => [e.id, e]));
 
 // 운동일마다 목표를 따로 정한 분할 (goal이 null이면 기본 목표)
+const M = (name, type, eq, inc, o) => ({ custom: { name, type, eq, inc }, o });
 export const SPLITS = [
+  {
+    id: 'my-machine', label: '내 머신 루틴: 하체 / 등 / 가슴+어깨', desc: '주 3회 · 지금 하는 종목과 무게로 시작 · 하체는 근력, 상체는 근비대', days: [
+      { name: '하체', goal: 'strength', memo: '근력 향상 + 하체를 잘 쓰기', ex: [
+        M('레그 프레스', 'compound', 'plate', 5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 85 }),
+        M('리버스 브이 스쿼트', 'compound', 'plate', 5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 45 }),
+        M('해머 스트렝스 불가리안 스플릿 스쿼트', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, rest: 90, weight: 5, memo: '한 다리씩' }),
+        M('레그 익스텐션', 'isolation', 'machine', 5, { sets: 4, repMin: 10, repMax: 12, rest: 75, weight: 40 }),
+      ] },
+      { name: '등', goal: 'hypertrophy', memo: '', ex: [
+        M('랫 풀다운', 'compound', 'machine', 5, { sets: 4, repMin: 8, repMax: 12, weight: 30 }),
+        M('해머 스트렝스 MTS 원 암 로우', 'compound', 'machine', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20, memo: '한 팔 기준' }),
+        M('해머 스트렝스 MTS 원 암 하이 로우', 'compound', 'machine', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20, memo: '한 팔 기준' }),
+        M('해머 스트렝스 원 암 하이 로우', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20, memo: '한 팔 기준' }),
+        M('해머 스트렝스 원 암 와이드 풀다운', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 30, memo: '한 팔 기준' }),
+      ] },
+      { name: '가슴+어깨', goal: 'hypertrophy', memo: '', ex: [
+        M('해머 벤치 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 35 }),
+        M('해머 스트렝스 인클라인 체스트 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 25 }),
+        M('펙 플라이 머신', 'isolation', 'machine', 5, { sets: 4, repMin: 10, repMax: 15, rest: 75, weight: 30 }),
+        M('해머 스트렝스 숄더 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20 }),
+        M('덤벨 레터럴 레이즈', 'isolation', 'dumbbell', 1, { sets: 4, repMin: 10, repMax: 15, rest: 60, weight: 6, memo: '덤벨이 2kg 단위면 증량 단위를 2로' }),
+        M('벤트 오버 레터럴 레이즈 머신', 'isolation', 'machine', 2.5, { sets: 4, repMin: 12, repMax: 15, rest: 60, weight: 10 }),
+      ] },
+    ],
+  },
   {
     id: 'legs-back-chest', label: '하체 / 등 / 가슴+어깨', desc: '주 3회 · 하체는 근력, 상체는 근비대', days: [
       { name: '하체', goal: 'strength', memo: '근력 향상 + 하체를 잘 쓰기 (한 다리 운동 포함)',
@@ -198,7 +236,8 @@ export function templateProgram(profile, splitId) {
       id: uid(), name: split.label, source: 'template', createdAt: new Date().toISOString(), notes: '',
       days: split.days.map((d) => ({
         id: uid(), name: d.name, goal: d.goal, memo: d.memo,
-        exercises: d.ex.map((x) => (Array.isArray(x) ? makeExercise(x[0], profile, x[1], d.goal) : makeExercise(x, profile, {}, d.goal))),
+        exercises: d.ex.map((x) => (x.custom ? makeExercise(x.custom, profile, x.o, d.goal)
+          : Array.isArray(x) ? makeExercise(x[0], profile, x[1], d.goal) : makeExercise(x, profile, {}, d.goal))),
       })),
     };
   }
@@ -255,11 +294,13 @@ export function decide(ex, sets, opts = {}) {
     if (rpe == null || rpe <= target) {
       const big = rpe != null && rpe <= target - 2;
       const next = roundTo(w + step * (big ? 2 : 1), step);
+      const jump = w > 0 ? (next - w) / w : 0;
+      const jumpNote = jump >= 0.12 ? ` 한 번에 ${Math.round(jump * 100)}% 오르는 거라 처음엔 ${ex.repMin}회 근처만 해도 충분해요.` : '';
       return {
         action: big ? 'up2' : 'up', nextWeight: next, failStreak: 0,
-        reason: big
+        reason: (big
           ? `${ex.sets}세트 모두 ${ex.repMax}회를 채웠고 모두 가벼웠어요. 두 단계 올려 ${fmt(next)}부터 ${ex.repMin}회 이상을 목표로 하세요.`
-          : `${ex.sets}세트 모두 ${ex.repMax}회를 채웠어요. ${fmt(next)}로 올리고 다시 ${ex.repMin}회부터 쌓아 가세요.`,
+          : `${ex.sets}세트 모두 ${ex.repMax}회를 채웠어요. ${fmt(next)}로 올리고 다시 ${ex.repMin}회부터 쌓아 가세요.`) + jumpNote,
       };
     }
     return {
