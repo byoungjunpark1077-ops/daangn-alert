@@ -1,7 +1,8 @@
 import {
   GOALS, LEVELS, LIBRARY, EQUIPMENT, SPLITS, guessExercise, FEEL, feelToRpe, feelOf, effortTxt, uid, roundTo, makeExercise, templateProgram, dayGoal,
-  decide, suggestReps, deloadPlan, deloadDue, e1rm, sessionVolume,
+  decide, suggestReps, deloadPlan, deloadDue, e1rm, sessionVolume, workSets, warmupLevels, warmupSets,
 } from './engine.js';
+import { PAST } from './my-history.js';
 import { generateProgram, reviewTraining, planToday, arrangeDay } from './ai.js';
 
 /* ---------- 저장소 ---------- */
@@ -13,7 +14,7 @@ const S = {
   profile: load('profile', null),
   program: load('program', null),
   sessions: load('sessions', []), // 최신순
-  state: { sessionsSinceDeload: 0, deloadLeft: 0, current: null, lastReview: null, draftProgram: null, selectedDayId: null, aiAuto: true, feeling: '', ...load('state', {}) },
+  state: { sessionsSinceDeload: 0, deloadLeft: 0, current: null, lastReview: null, draftProgram: null, selectedDayId: null, aiAuto: true, feeling: '', warmups: true, pastImported: false, ...load('state', {}) },
   apiKey: localStorage.getItem(K + 'apikey') || '',
   tab: 'today',
   busy: null,
@@ -30,7 +31,7 @@ const dateTxt = (iso) => { const d = new Date(iso); return `${d.getMonth() + 1}�
 const daysAgo = (iso) => { const n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 86400000); return n <= 0 ? '오늘' : n === 1 ? '어제' : `${n}일 전`; };
 const eqLabel = (eq) => EQUIPMENT[eq]?.label || '기타';
 const feelShort = (x) => { const f = feelOf(x); return f ? ` ${FEEL[f].label}` : ''; };
-const setsTxt = (sets) => sets.filter((x) => x.done).map((x) => `${+x.w}×${x.reps}${feelShort(x)}`).join(', ');
+const setsTxt = (sets) => sets.filter((x) => x.done && !x.warmup).map((x) => `${+x.w}×${x.reps}${feelShort(x)}`).join(', ');
 const clamp = (v, lo, hi, d) => (Number.isFinite(Number(v)) && v !== '' && v != null ? Math.min(hi, Math.max(lo, Number(v))) : d);
 
 // 판단 표시 (엔진 action / AI verdict 공통)
@@ -70,10 +71,72 @@ function historyFor(exId) {
   const out = [];
   for (const s of S.sessions) {
     const e = s.entries.find((x) => x.exId === exId);
-    if (e && e.sets.some((x) => x.done)) out.push({ date: s.date, sets: e.sets, action: e.decision?.action, reason: e.decision?.reason, deload: s.deload });
+    if (e && e.sets.some((x) => x.done && !x.warmup)) out.push({ date: s.date, sets: e.sets, action: e.decision?.action, reason: e.decision?.reason, deload: s.deload });
   }
   return out;
 }
+/* ----- 다른 앱에 적어 둔 지난 기록 가져오기 (my-history.js) ----- */
+const normName = (n) => String(n || '').replace(/\(.*?\)/g, '').replace(/[\s+·/]/g, '').toLowerCase();
+const coreName = (n) => normName(n).replace(/^해머스트렝스|^해머/, '');
+const pastLeft = () => PAST.filter((p) => !S.sessions.some((s) => s.id === p.id));
+function pastBanner() {
+  if (S.state.pastImported || !S.program || !pastLeft().length) return '';
+  return `<div class="notice">지난 운동 기록 ${pastLeft().length}회(${PAST.map((p) => `${new Date(p.date).getMonth() + 1}/${new Date(p.date).getDate()} ${p.day}`).join(', ')})를 가져올 수 있어요. 가져오면 그 기록으로 다음 무게를 정해요.
+    <div class="btns"><button class="btn small primary" data-act="import-past">지난 기록 가져오기</button></div></div>`;
+}
+function matchDay(p) {
+  const n = normName(p.day);
+  const byName = S.program.days.find((d) => normName(d.name) === n) || S.program.days.find((d) => normName(d.name).includes(n) || n.includes(normName(d.name)));
+  if (byName) return byName;
+  let best = null, hits = 0;
+  for (const d of S.program.days) {
+    const h = p.entries.filter(([name]) => d.exercises.some((x) => coreName(x.name) === coreName(name))).length;
+    if (h > hits) { hits = h; best = d; }
+  }
+  return best;
+}
+function importPast(manual) {
+  if (!S.program) return;
+  const todo = pastLeft().sort((a, b) => (a.date < b.date ? -1 : 1));
+  if (!todo.length) { S.state.pastImported = true; persist(); render(); if (manual) toast('이미 가져온 기록이에요'); return; }
+  const added = []; let n = 0;
+  for (const p of todo) {
+    const day = matchDay(p); if (!day) continue;
+    const date = new Date(p.date).toISOString();
+    const goal = dayGoal(day, S.profile);
+    const entries = [];
+    for (const [name, raw, memo] of p.entries) {
+      let ex = day.exercises.find((x) => normName(x.name) === normName(name)) || day.exercises.find((x) => coreName(x.name) === coreName(name));
+      if (!ex) {
+        const g = guessExercise(name);
+        ex = makeExercise(g, S.profile, { memo: memo || (/원암/.test(name.replace(/\s/g, '')) ? '한 팔 기준' : '') }, goal);
+        day.exercises.push(ex); added.push(ex.name);
+      }
+      const sets = raw.map(([w, r, f]) => ({ w: w ?? 0, reps: r, rpe: null, feel: '', done: true, ...(f === 'w' ? { warmup: true } : {}) }));
+      const noWeight = raw.every(([w, , f]) => f === 'w' || w == null);
+      const d = noWeight
+        ? { action: 'skip', nextWeight: ex.weight, failStreak: ex.failStreak || 0, reason: '무게를 안 적은 기록이라 정해 둔 무게로 시작해요.' }
+        : decide(ex, sets);
+      // 이 앱에서 더 최근에 한 기록이 있으면 그 무게를 그대로 둠
+      const newer = S.sessions.some((s) => s.date > date && s.entries.some((e) => e.exId === ex.id && workSets(e.sets).length));
+      // 예전 루틴대로 한 기록이라 실패 누적은 세지 않음
+      if (!newer && d.action !== 'skip') { ex.weight = d.nextWeight; ex.failStreak = 0; ex.estimated = false; ex.pending = false; }
+      entries.push({
+        exId: ex.id, name: ex.name, eq: ex.eq, memo: ex.memo || '',
+        plan: { sets: ex.sets, repMin: ex.repMin, repMax: ex.repMax, rpe: ex.rpe, weight: null, rest: ex.rest, inc: ex.inc },
+        decision: d, sets,
+      });
+    }
+    S.sessions.push({ id: p.id, date, finishedAt: date, dayId: day.id, dayName: day.name, dayGoal: goal, deload: false, feeling: '', imported: true, entries });
+    n++;
+  }
+  S.sessions.sort((a, b) => (a.date < b.date ? 1 : -1));
+  S.state.sessionsSinceDeload = (S.state.sessionsSinceDeload || 0) + n;
+  S.state.pastImported = true; S.state.selectedDayId = null;
+  persist(); render();
+  toast(`지난 기록 ${n}회를 가져왔어요${added.length ? ` · 새 종목 ${added.length}개 추가` : ''}`);
+}
+
 const lastDoneFor = (dayId) => S.sessions.find((s) => s.dayId === dayId)?.date || null;
 const findDay = (id) => S.program.days.find((d) => d.id === id);
 
@@ -179,6 +242,7 @@ function renderStartChoice() {
   </div>`;
   app.querySelectorAll('[data-split]').forEach((b) => b.onclick = () => {
     S.program = templateProgram(S.profile, b.dataset.split || null); S.tab = 'today'; persist(); render();
+    if (b.dataset.split === 'my-machine' && !S.state.pastImported) importPast(false);
   });
   $('#back-profile').onclick = () => { S.profile = null; render(); };
   $('#use-ai').onclick = async () => {
@@ -270,6 +334,7 @@ function viewToday() {
     ${due ? `<div class="notice warn">꾸준히 ${S.state.sessionsSinceDeload}회 운동했어요. 피로를 풀고 더 크게 오르도록 <b>디로드 주간</b>(세트 절반, 가볍게)을 권해요.
       <div class="btns"><button class="btn small primary" data-act="start-deload">이번 주 디로드</button><button class="btn small" data-act="skip-deload">나중에</button></div></div>` : ''}
     ${deload ? `<div class="notice">디로드 중 · ${S.state.deloadLeft}회 남음. 세트 절반, 가볍게.</div>` : ''}
+    ${pastBanner()}
     <div class="day-pick">${S.program.days.map((d) => { const t = lastDoneFor(d.id); return `
       <button class="${d.id === day.id ? 'on' : ''}" data-act="pick-day" data-id="${d.id}"><b>${esc(d.name)}</b><small>${GOALS[dayGoal(d, S.profile)].label} · ${t ? daysAgo(t) : '아직 안 함'}</small></button>`; }).join('')}</div>
     <section class="card">
@@ -294,18 +359,21 @@ function viewToday() {
 function startSession() {
   const day = selectedDay();
   const deload = S.state.deloadLeft > 0;
+  const goal = dayGoal(day, S.profile);
+  const levels = warmupLevels(day.exercises);
   const cur = {
     id: uid(), date: new Date().toISOString(), dayId: day.id, dayName: day.name, dayGoal: dayGoal(day, S.profile), deload,
     feeling: S.state.feeling || '', ai: null, aiNote: '', aiError: '',
-    entries: day.exercises.map((ex0) => {
+    entries: day.exercises.map((ex0, i) => {
       const ex = deload ? deloadPlan(ex0) : ex0;
       const hist = historyFor(ex0.id);
       const reps = ex.weight == null ? Array(ex.sets).fill(ex.repMin) : suggestReps(ex, hist[0]?.sets);
+      const wu = S.state.warmups !== false ? levels[i] : null;
       return {
-        exId: ex.id, name: ex.name, eq: ex.eq, memo: ex.memo || '',
+        exId: ex.id, name: ex.name, eq: ex.eq, memo: ex.memo || '', type: ex.type, wu,
         plan: { sets: ex.sets, repMin: ex.repMin, repMax: ex.repMax, rpe: ex.rpe, weight: ex.weight, rest: ex.rest, inc: ex.inc },
         engine: engineVerdict(ex0), ai: null, touched: false,
-        sets: reps.map((r) => ({ w: ex.weight ?? '', reps: r, rpe: '', feel: '', done: false })),
+        sets: [...warmupSets(ex, ex.weight, wu, goal), ...reps.map((r) => ({ w: ex.weight ?? '', reps: r, rpe: '', feel: '', done: false }))],
       };
     }),
   };
@@ -337,24 +405,31 @@ async function askAiToday() {
   persist(); render();
 }
 
+const workOf = (e) => e.sets.filter((s) => !s.warmup);
+
 function applyAi(e) {
   if (!e.ai) return;
-  // 세트 수: 아직 안 한 세트만 늘리거나 줄임
+  // 세트 수: 아직 안 한 작업 세트만 늘리거나 줄임 (웜업은 따로)
   if (e.ai.sets) {
-    const done = e.sets.filter((s) => s.done).length;
-    while (e.sets.length < e.ai.sets) { const last = e.sets.at(-1) || { w: '', reps: e.plan.repMin }; e.sets.push({ w: last.w, reps: last.reps, rpe: '', feel: '', done: false }); }
-    while (e.sets.length > Math.max(e.ai.sets, done) && !e.sets.at(-1).done) e.sets.pop();
+    const done = workOf(e).filter((s) => s.done).length;
+    while (workOf(e).length < e.ai.sets) { const last = workOf(e).at(-1) || { w: '', reps: e.plan.repMin }; e.sets.push({ w: last.w, reps: last.reps, rpe: '', feel: '', done: false }); }
+    while (workOf(e).length > Math.max(e.ai.sets, done) && !e.sets.at(-1).done && !e.sets.at(-1).warmup) e.sets.pop();
   }
   for (const s of e.sets) {
-    if (s.done) continue;
+    if (s.done || s.warmup) continue;
     if (e.ai.weight != null) s.w = e.ai.weight;
     if (e.ai.reps) s.reps = e.ai.reps;
+  }
+  // 작업 무게가 바뀌었고 웜업을 아직 안 했으면 웜업도 다시 맞춤
+  if (e.ai.weight != null && !e.sets.some((s) => s.warmup && s.done)) {
+    const warm = warmupSets({ eq: e.eq, inc: e.plan.inc }, e.ai.weight, e.wu, S.state.current?.dayGoal);
+    e.sets = [...warm, ...workOf(e)];
   }
 }
 
 function viewSession(cur) {
-  const doneSets = cur.entries.reduce((a, e) => a + e.sets.filter((s) => s.done).length, 0);
-  const allSets = cur.entries.reduce((a, e) => a + e.sets.length, 0);
+  const doneSets = cur.entries.reduce((a, e) => a + workOf(e).filter((s) => s.done).length, 0);
+  const allSets = cur.entries.reduce((a, e) => a + workOf(e).length, 0);
   const aiBar = cur.ai === 'loading' ? '<div class="notice ai">✨ AI가 지난 기록을 보고 오늘 무게를 확인하고 있어요… 그동안 몸을 푸세요.</div>'
     : cur.ai === 'error' ? `<div class="notice warn">AI 확인 실패: ${esc(cur.aiError)} <button class="btn small" data-act="ai-retry">다시 시도</button></div>`
       : cur.ai === 'done' && cur.aiNote ? `<div class="notice ai">✨ ${esc(cur.aiNote)}</div>` : '';
@@ -365,7 +440,8 @@ function viewSession(cur) {
     ${cur.entries.map((e, ei) => {
       const ai = e.ai; const en = e.engine;
       const last = historyFor(e.exId)[0];
-      const showAiApply = ai && ((ai.weight != null && e.sets.some((s) => !s.done && Number(s.w) !== ai.weight)) || (ai.sets && e.sets.length !== ai.sets && e.sets.filter((s) => s.done).length <= ai.sets));
+      const work = workOf(e); let n = 0;
+      const showAiApply = ai && ((ai.weight != null && work.some((s) => !s.done && Number(s.w) !== ai.weight)) || (ai.sets && work.length !== ai.sets && work.filter((s) => s.done).length <= ai.sets));
       return `
       <section class="card ex" data-ei="${ei}">
         <div class="ex-head"><h3>${esc(e.name)}</h3><span class="eq">${eqLabel(e.eq)}</span></div>
@@ -379,16 +455,23 @@ function viewSession(cur) {
         ${e.plan.weight == null && !ai?.weight ? `<p class="hint">가볍게 몸을 푼 뒤 <b>${e.plan.repMin}~${e.plan.repMax}회를 ${effortTxt(e.plan.rpe)}</b> 할 수 있는 무게를 적어 주세요. 다음부터는 앱이 정해 줘요.</p>` : ''}
         <div class="sets">
           <div class="set head"><span>세트</span><span>kg</span><span>횟수</span><span></span></div>
-          ${e.sets.map((s, si) => `
+          ${e.sets.map((s, si) => s.warmup ? `
+            <div class="set warm ${s.done ? 'done' : ''}" data-si="${si}">
+              <span class="n" title="웜업">W</span>
+              <input data-f="w" type="number" inputmode="decimal" step="0.5" min="0" value="${esc(s.w)}" aria-label="웜업 무게">
+              <input data-f="reps" type="number" inputmode="numeric" min="0" value="${esc(s.reps)}" aria-label="웜업 횟수">
+              <button class="check" data-act="toggle-set" aria-label="웜업 세트 완료">✓</button>
+            </div>` : `
             <div class="set ${s.done ? 'done' : ''}" data-si="${si}">
-              <span class="n">${si + 1}</span>
+              <span class="n">${++n}</span>
               <input data-f="w" type="number" inputmode="decimal" step="0.5" min="0" value="${esc(s.w)}" aria-label="무게">
               <input data-f="reps" type="number" inputmode="numeric" min="0" value="${esc(s.reps)}" aria-label="횟수">
               <button class="check" data-act="toggle-set" aria-label="세트 완료">✓</button>
-              <div class="feelrow" role="group" aria-label="${si + 1}세트 느낌">${Object.entries(FEEL).map(([k, f]) => `<button class="${k} ${s.feel === k ? 'on' : ''}" data-act="set-feel" data-v="${k}">${f.label}</button>`).join('')}</div>
+              <div class="feelrow" role="group" aria-label="${n}세트 느낌">${Object.entries(FEEL).map(([k, f]) => `<button class="${k} ${s.feel === k ? 'on' : ''}" data-act="set-feel" data-v="${k}">${f.label}</button>`).join('')}</div>
             </div>`).join('')}
         </div>
-        <div class="ex-foot"><button class="btn tiny" data-act="add-set">+ 세트</button><button class="btn tiny" data-act="rest" data-sec="${e.plan.rest}">⏱ 휴식 ${restTxt(e.plan.rest)}</button></div>
+        ${e.sets.some((s) => s.warmup) ? '<small class="muted warm-note">W = 웜업 세트 · 가볍게 몸 풀기, 증량 판단에는 안 들어가요</small>' : ''}
+        <div class="ex-foot"><button class="btn tiny" data-act="add-set">+ 세트</button>${e.sets.some((s) => s.warmup) ? '' : '<button class="btn tiny" data-act="add-warm">+ 웜업</button>'}<button class="btn tiny" data-act="rest" data-sec="${e.plan.rest}">⏱ 휴식 ${restTxt(e.plan.rest)}</button></div>
       </section>`; }).join('')}
     <button class="btn primary big" data-act="finish">운동 끝내기</button>
     <button class="btn link danger" data-act="cancel-session">이번 운동 취소</button>`;
@@ -409,7 +492,7 @@ function finishSession() {
     e.sets = sets;
     if (!ex) continue;
     const d = decide({ ...ex, sets: e.plan.sets }, sets, { deload: cur.deload });
-    if (d.nextWeight == null && sets.some((s) => s.done)) d.nextWeight = sets.find((s) => s.done).w;
+    if (d.nextWeight == null && workSets(sets).length) d.nextWeight = workSets(sets)[0].w;
     e.decision = d;
     if (d.action !== 'skip') { ex.weight = d.nextWeight; ex.failStreak = d.failStreak; ex.estimated = false; }
   }
@@ -698,7 +781,7 @@ function exerciseSeries() {
   for (const s of [...S.sessions].reverse()) {
     if (s.deload) continue;
     for (const e of s.entries) {
-      const done = e.sets.filter((x) => x.done && x.reps > 0);
+      const done = workSets(e.sets);
       if (!done.length) continue;
       const best = done.reduce((b, x) => { const v = e1rm(Number(x.w), Number(x.reps), x.rpe); return v > b.v ? { v, x } : b; }, { v: 0, x: done[0] });
       if (!map.has(e.exId)) map.set(e.exId, { name: e.name, pts: [] });
@@ -731,7 +814,7 @@ function lineChart(pts) {
 
 function viewHistory() {
   const series = exerciseSeries();
-  if (!S.sessions.length) return '<header class="top"><h2>기록</h2></header><p class="muted">아직 기록이 없어요. 첫 운동을 끝내면 여기에 쌓여요.</p>';
+  if (!S.sessions.length) return `<header class="top"><h2>기록</h2></header>${pastBanner()}<p class="muted">아직 기록이 없어요. 첫 운동을 끝내면 여기에 쌓여요.</p>`;
   if (!S.histEx || !series.has(S.histEx)) S.histEx = series.keys().next().value;
   const cur = series.get(S.histEx);
   return `
@@ -742,6 +825,7 @@ function viewHistory() {
       <table class="tbl"><thead><tr><th>날짜</th><th>최고 세트</th><th>추정 1RM</th><th>다음 판단</th></tr></thead><tbody>
       ${[...cur.pts].reverse().slice(0, 8).map((p) => { const v = V[p.action || 'skip'] || V.skip; return `<tr><td>${dateTxt(p.date)}</td><td>${esc(p.top)}</td><td>${p.e1rm}</td><td>${v.icon} ${v.label}</td></tr>`; }).join('')}
       </tbody></table></section>` : ''}
+    ${pastBanner()}
     <h3 class="sub">운동 일지</h3>
     ${S.sessions.slice(0, 40).map((s, i) => `
       <details class="card log"><summary><b>${dateTxt(s.date)}</b> ${esc(s.dayName)}${s.deload ? ' <span class="tag">디로드</span>' : ''}<span class="vol">${sessionVolume(s).toLocaleString()}kg</span></summary>
@@ -832,6 +916,12 @@ function viewSettings() {
     <section class="card"><h3>디로드</h3>
       <p class="muted small">${LEVELS[S.profile.level].label}는 약 ${LEVELS[S.profile.level].deloadEvery}주마다 권해요. 지금까지 ${S.state.sessionsSinceDeload || 0}회 운동.</p>
       ${S.state.deloadLeft ? '<button class="btn" data-act="end-deload">디로드 끝내기</button>' : `<button class="btn" data-act="start-deload">지금 디로드 시작 (${S.profile.days}회)</button>`}</section>
+    <section class="card"><h3>웜업 세트</h3>
+      <label class="checkline"><input type="checkbox" id="warm-auto" ${S.state.warmups !== false ? 'checked' : ''}> 운동 시작할 때 웜업 세트 자동으로 넣기</label>
+      <p class="muted small">그날 첫 복합운동은 작업 무게의 50%×10 → 70%×6 (근력 목표면 85%×3 추가), 새 부위로 넘어갈 때 첫 복합운동은 60%×6 한 세트. 고립운동과 10kg 미만은 생략. 웜업은 증량 판단·볼륨에서 빠져요.</p></section>
+    <section class="card"><h3>지난 기록</h3>
+      <p class="muted small">다른 앱에 적어 둔 ${PAST.length}회(${PAST.map((p) => `${new Date(p.date).getMonth() + 1}/${new Date(p.date).getDate()} ${p.day}`).join(', ')}). ${pastLeft().length ? '아직 안 가져왔어요.' : '가져왔어요.'}</p>
+      ${pastLeft().length ? '<button class="btn" data-act="import-past">지난 기록 가져오기</button>' : ''}</section>
     <section class="card"><h3>백업</h3>
       <p class="muted small">기록은 이 기기에만 있어요. 폰을 바꾸기 전에 파일로 저장해 두세요.</p>
       <div class="btns"><button class="btn" data-act="export">백업 파일 저장</button><label class="btn">불러오기<input type="file" id="import" accept="application/json,.json" hidden></label></div>
@@ -847,6 +937,8 @@ function afterRender() {
   if (he) he.onchange = () => { S.histEx = he.value; render(); };
   const auto = $('#ai-auto');
   if (auto) auto.onchange = () => { S.state.aiAuto = auto.checked; persist(); };
+  const warm = $('#warm-auto');
+  if (warm) warm.onchange = () => { S.state.warmups = warm.checked; persist(); };
   const imp = $('#import');
   if (imp) imp.onchange = async () => {
     const f = imp.files[0]; if (!f) return;
@@ -893,7 +985,7 @@ app.addEventListener('click', (e) => {
       const entry = S.state.current.entries[ei]; const s = entry.sets[si];
       if (!s.done && String(s.w ?? '').trim() === '') return toast('무게를 적어 주세요');
       s.done = !s.done; entry.touched = true; persist(); render();
-      if (s.done) startTimer(entry.plan.rest);
+      if (s.done) startTimer(s.warmup ? 60 : entry.plan.rest);
       break;
     }
     case 'set-feel': {
@@ -906,9 +998,18 @@ app.addEventListener('click', (e) => {
     }
     case 'add-set': {
       flushInputs();
-      const entry = S.state.current.entries[Number(exEl.dataset.ei)]; const last = entry.sets.at(-1) || { w: '', reps: entry.plan.repMin };
+      const entry = S.state.current.entries[Number(exEl.dataset.ei)]; const last = workOf(entry).at(-1) || { w: '', reps: entry.plan.repMin };
       entry.sets.push({ w: last.w, reps: last.reps, rpe: '', feel: '', done: false }); persist(); render(); break;
     }
+    case 'add-warm': {
+      flushInputs();
+      const entry = S.state.current.entries[Number(exEl.dataset.ei)];
+      const w = Number(workOf(entry).find((s) => !s.done)?.w) || Number(entry.plan.weight) || 0;
+      const warm = warmupSets({ eq: entry.eq, inc: entry.plan.inc }, w, 'full', S.state.current.dayGoal);
+      if (!warm.length) { toast(w ? '무게가 가벼워서 웜업 없이 바로 해도 돼요' : '먼저 작업 무게를 적어 주세요'); break; }
+      entry.wu = 'full'; entry.sets = [...warm, ...entry.sets]; persist(); render(); break;
+    }
+    case 'import-past': importPast(true); break;
     case 'rest': unlockAudio(); startTimer(Number(t.dataset.sec)); break;
     case 'finish': finishSession(); break;
     case 'cancel-session': if (confirm('이번 운동 기록을 버릴까요?')) { S.state.current = null; persist(); stopTimer(); keepAwake(false); render(); } break;
@@ -967,7 +1068,7 @@ app.addEventListener('change', (e) => {
   if (f === 'w') {
     entry.touched = true;
     entry.sets.forEach((s, i) => {
-      if (i > si && !s.done) { s.w = e.target.value; const inp = document.querySelector(`[data-ei="${ei}"] [data-si="${i}"] [data-f="w"]`); if (inp) inp.value = e.target.value; }
+      if (i > si && !s.done && !s.warmup && !entry.sets[si].warmup) { s.w = e.target.value; const inp = document.querySelector(`[data-ei="${ei}"] [data-si="${i}"] [data-f="w"]`); if (inp) inp.value = e.target.value; }
     });
   }
   persist();

@@ -103,25 +103,25 @@ export const SPLITS = [
   {
     id: 'my-machine', label: '내 머신 루틴: 하체 / 등 / 가슴+어깨', desc: '주 3회 · 지금 하는 종목과 무게로 시작 · 하체는 근력, 상체는 근비대', days: [
       { name: '하체', goal: 'strength', memo: '근력 향상 + 하체를 잘 쓰기', ex: [
-        M('레그 프레스', 'compound', 'plate', 5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 85 }),
+        M('레그 프레스', 'compound', 'plate', 5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 80 }),
         M('리버스 브이 스쿼트', 'compound', 'plate', 5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 45 }),
         M('해머 스트렝스 불가리안 스플릿 스쿼트', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, rest: 90, weight: 5, memo: '한 다리씩' }),
         M('레그 익스텐션', 'isolation', 'machine', 5, { sets: 4, repMin: 10, repMax: 12, rest: 75, weight: 40 }),
       ] },
       { name: '등', goal: 'hypertrophy', memo: '', ex: [
-        M('랫 풀다운', 'compound', 'machine', 5, { sets: 4, repMin: 8, repMax: 12, weight: 30 }),
-        M('해머 스트렝스 MTS 원 암 로우', 'compound', 'machine', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20, memo: '한 팔 기준' }),
-        M('해머 스트렝스 MTS 원 암 하이 로우', 'compound', 'machine', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20, memo: '한 팔 기준' }),
-        M('해머 스트렝스 원 암 하이 로우', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20, memo: '한 팔 기준' }),
+        M('랫 풀다운', 'compound', 'machine', 5, { sets: 4, repMin: 8, repMax: 12, weight: 47, memo: '해머 스트렝스' }),
+        M('시티드 케이블 로우', 'compound', 'cable', 5, { sets: 4, repMin: 8, repMax: 12, weight: 35 }),
+        M('해머 스트렝스 원 암 프론트 랫 풀다운', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 25, memo: '한 팔 기준' }),
+        M('해머 스트렝스 MTS 원 암 로우', 'compound', 'machine', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 35, memo: '한 팔 기준' }),
         M('해머 스트렝스 원 암 와이드 풀다운', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 30, memo: '한 팔 기준' }),
       ] },
       { name: '가슴+어깨', goal: 'hypertrophy', memo: '', ex: [
-        M('해머 벤치 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 35 }),
-        M('해머 스트렝스 인클라인 체스트 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 25 }),
-        M('펙 플라이 머신', 'isolation', 'machine', 5, { sets: 4, repMin: 10, repMax: 15, rest: 75, weight: 30 }),
+        M('해머 벤치 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 40 }),
+        M('해머 스트렝스 인클라인 체스트 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20 }),
+        M('펙 플라이 머신', 'isolation', 'machine', 5, { sets: 4, repMin: 10, repMax: 15, rest: 75, weight: 26, memo: '해머 스트렝스 핀 머신' }),
         M('해머 스트렝스 숄더 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20 }),
         M('덤벨 레터럴 레이즈', 'isolation', 'dumbbell', 1, { sets: 4, repMin: 10, repMax: 15, rest: 60, weight: 6, memo: '덤벨이 2kg 단위면 증량 단위를 2로' }),
-        M('벤트 오버 레터럴 레이즈 머신', 'isolation', 'machine', 2.5, { sets: 4, repMin: 12, repMax: 15, rest: 60, weight: 10 }),
+        M('벤트 오버 레터럴 레이즈 머신', 'isolation', 'machine', 2.5, { sets: 4, repMin: 10, repMax: 15, rest: 60, weight: 10 }),
       ] },
     ],
   },
@@ -275,10 +275,17 @@ export function e1rm(w, reps, rpe) {
   return Math.round(w * (1 + (reps + rir) / 30) * 10) / 10;
 }
 
-const median = (arr) => {
-  const s = [...arr].sort((a, b) => a - b);
-  return s.length ? s[Math.floor((s.length - 1) / 2)] : 0;
-};
+// 웜업이 아닌, 실제로 한 작업 세트
+export const workSets = (sets) => (sets || []).filter((s) => s.done && !s.warmup && Number(s.reps) > 0);
+
+// 작업 무게: 가장 많이 한 무게 (같으면 더 무거운 쪽). 마지막에 내린 드롭 세트에 끌려가지 않게.
+export function workingWeight(sets) {
+  const cnt = new Map();
+  for (const s of sets) { const w = Number(s.w) || 0; cnt.set(w, (cnt.get(w) || 0) + 1); }
+  let best = 0, n = -1;
+  for (const [w, c] of cnt) if (c > n || (c === n && w > best)) { best = w; n = c; }
+  return best;
+}
 
 /**
  * 한 종목의 오늘 기록을 보고 다음 처방을 정한다.
@@ -287,7 +294,7 @@ const median = (arr) => {
  * 반환: { action: up|up2|hold|more|down|skip, nextWeight, failStreak, reason }
  */
 export function decide(ex, sets, opts = {}) {
-  const done = (sets || []).filter((s) => s.done && s.reps > 0);
+  const done = workSets(sets);
   const cur = ex.weight;
   if (opts.deload) {
     return { action: 'hold', nextWeight: cur, failStreak: ex.failStreak || 0, reason: '디로드 세션이라 무게는 그대로 두고 회복에 집중했어요.' };
@@ -295,7 +302,7 @@ export function decide(ex, sets, opts = {}) {
   if (!done.length) {
     return { action: 'skip', nextWeight: cur, failStreak: ex.failStreak || 0, reason: '기록이 없어 처방을 바꾸지 않았어요.' };
   }
-  const w = median(done.map((s) => Number(s.w) || 0));
+  const w = workingWeight(done);
   const rpes = done.filter((s) => s.rpe).map((s) => Number(s.rpe));
   const rpe = rpes.length ? Math.max(...rpes) : null; // 가장 힘들었던 세트 기준
   const allSets = done.length >= ex.sets;
@@ -355,9 +362,13 @@ export function decide(ex, sets, opts = {}) {
 // 오늘 세트별 목표 횟수(지난 기록이 있으면 +1회, 없으면 하한)
 export function suggestReps(ex, lastSets) {
   const out = [];
+  const work = (lastSets || []).filter((s) => !s.warmup);
+  const same = work.filter((s) => s.done && s.reps && Number(s.w) === Number(ex.weight));
   for (let i = 0; i < ex.sets; i++) {
-    const prev = lastSets?.[i];
-    if (prev && prev.done && prev.reps && Number(prev.w) === Number(ex.weight)) {
+    // 같은 순번 세트가 다른 무게(드롭 세트 등)였으면 같은 무게로 한 마지막 세트를 기준으로
+    const at = work[i];
+    const prev = at && at.done && at.reps && Number(at.w) === Number(ex.weight) ? at : same.at(-1);
+    if (prev) {
       out.push(Math.min(ex.repMax, Math.max(ex.repMin, Number(prev.reps) + 1)));
     } else out.push(ex.repMin);
   }
@@ -377,6 +388,50 @@ export function deloadDue(state, profile) {
 
 export function sessionVolume(session) {
   let v = 0;
-  for (const e of session.entries) for (const s of e.sets) if (s.done) v += (Number(s.w) || 0) * (Number(s.reps) || 0);
+  for (const e of session.entries) for (const s of e.sets) if (s.done && !s.warmup) v += (Number(s.w) || 0) * (Number(s.reps) || 0);
   return Math.round(v);
+}
+
+// 부위 짐작 (웜업을 어디서 다시 할지 정할 때)
+export function regionOf(ex) {
+  const n = String(ex.name || '').replace(/\s/g, '');
+  if (/(스쿼트|레그|런지|데드|힙|카프|스텝업|어브덕|어덕|글루트|브이스쿼트|핵)/.test(n)) return 'lower';
+  if (/(숄더|어깨|밀리터리|오버헤드|레터럴|델트)/.test(n)) return 'shoulder';
+  if (/(벤치|체스트|가슴|플라이|펙|딥스|푸시업)/.test(n)) return 'chest';
+  if (/(로우|풀다운|풀업|친업|랫|풀오버)/.test(n)) return 'back';
+  if (/(컬|이두)/.test(n)) return 'biceps';
+  if (/(푸시다운|삼두|킥백|프렌치|스컬)/.test(n)) return 'triceps';
+  return 'other';
+}
+
+// 웜업 수준 정하기: 그날 첫 복합운동은 'full', 새 부위의 첫 복합운동은 'one', 나머지는 없음
+export function warmupLevels(exercises) {
+  const seen = new Set(); let first = true;
+  return exercises.map((ex) => {
+    if (ex.type === 'isolation' || ex.eq === 'bodyweight') return null;
+    const r = regionOf(ex);
+    if (first) { first = false; seen.add(r); return 'full'; }
+    if (seen.has(r)) return null;
+    seen.add(r); return 'one';
+  });
+}
+
+/**
+ * 웜업 세트: 작업 무게의 비율로 점점 올림. 증량 판단·볼륨에는 안 들어감.
+ * full: 50%×10, 70%×6 (+근력 목표면 85%×3) / one: 60%×6
+ */
+export function warmupSets(ex, workWeight, level, goal) {
+  const w = Number(workWeight) || 0;
+  if (!level || w < 10) return [];
+  const steps = level === 'full'
+    ? [[0.5, 10], [0.7, 6], ...(goal === 'strength' ? [[0.85, 3]] : [])]
+    : [[0.6, 6]];
+  const step = ex.inc || STEP[ex.eq] || 2.5;
+  const out = [];
+  for (const [p, reps] of steps) {
+    const kg = Math.floor((w * p) / step) * step;
+    if (kg <= 0 || kg >= w || out.some((x) => x.w === kg)) continue;
+    out.push({ w: kg, reps, rpe: '', feel: '', done: false, warmup: true });
+  }
+  return out;
 }

@@ -104,6 +104,10 @@ legend { font-weight: 700; margin-bottom: 8px; font-size: 15px; }
 .set { display: grid; grid-template-columns: 30px 1fr 1fr 52px; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px dashed var(--line); }
 .set:last-child { border-bottom: 0; }
 .set.head { border-bottom: 0; }
+.set.warm { opacity: .78; padding: 4px 0; }
+.set.warm .n { font-weight: 700; color: var(--ink2); font-size: 13px; }
+.set.warm input { font-size: 15px; }
+.warm-note { display: block; margin-top: 4px; }
 .feelrow { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .feelrow button { font: inherit; font-size: 13.5px; padding: 8px 4px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--ink2); cursor: pointer; }
 .feelrow button.on { font-weight: 700; color: #fff; border-color: transparent; }

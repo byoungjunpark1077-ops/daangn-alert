@@ -194,7 +194,7 @@ export async function reviewTraining({ apiKey, profile, program, sessions, quest
     date: s.date.slice(0, 10), day: s.dayName, deload: !!s.deload, feeling: s.feeling || null,
     entries: s.entries.map((e) => ({
       id: e.exId, name: e.name,
-      sets: e.sets.filter((x) => x.done).map(setTxt).join(', '),
+      sets: e.sets.filter((x) => x.done && !x.warmup).map(setTxt).join(', '),
       decision: e.decision?.action,
     })),
   }));
@@ -226,7 +226,7 @@ export async function planToday({ apiKey, profile, day, entries, feeling, deload
     engine: engine.weight == null ? '기록 없음(무게 찾기)' : `${engine.weight}kg, ${engine.label}${ex.estimated ? ' (AI 추정 시작 무게, 아직 해 본 적 없음)' : ''}`,
     history: history.slice(0, 4).map((h) => ({
       daysAgo: Math.round((today - new Date(h.date)) / 86400000),
-      sets: h.sets.filter((x) => x.done).map(setTxt).join(', '),
+      sets: h.sets.filter((x) => x.done && !x.warmup).map(setTxt).join(', '),
     })),
   }));
   const prompt = `${profileText(profile)}
@@ -248,7 +248,8 @@ history가 없고 weight가 'AI 추정'인 종목은 그 추정 무게로 시작
 5. 마지막 운동이 10일 이상 전이거나, 컨디션이 피곤하거나 아픈 곳이 있으면 증량하지 말고 유지 또는 5~10% 낮게. 아픈 곳이 있으면 그 부위 종목은 가볍게 하라고 하세요.
 6. engine은 앱의 규칙 엔진 계산이니 참고하고, 다르게 판단하면 reason에 이유를 쓰세요.
 7. 무게는 기구에서 실제로 맞출 수 있는 값으로: 핀 꽂는 머신·케이블은 그 종목의 증량 단위 배수, 원판 머신(해머 스트렝스 등)은 원판 조합으로 맞출 수 있는 값, 덤벨은 있는 무게(보통 1~2kg 단위). 메모에 '한 팔 기준' 등이 있으면 그 기준을 따르세요.
-8. 머신은 한 단계 올릴 때 무게 차이가 비율로 큰 경우가 많습니다(예: 20kg에서 25kg). 그럴 땐 증량하면서 목표 횟수를 범위 하한 쪽으로 낮춰 주세요.`;
+8. 머신은 한 단계 올릴 때 무게 차이가 비율로 큰 경우가 많습니다(예: 20kg에서 25kg). 그럴 땐 증량하면서 목표 횟수를 범위 하한 쪽으로 낮춰 주세요.
+9. 웜업 세트는 앱이 작업 무게에 맞춰 자동으로 넣습니다. weightKg·sets·targetReps는 작업 세트만 정하세요. history도 작업 세트만 보여 줍니다.`;
   return ask({ apiKey, schema: TODAY_SCHEMA, prompt, effort: 'low' });
 }
 
@@ -296,7 +297,7 @@ export async function arrangeDay({ apiKey, profile, day, historyByEx = {} }) {
       equipment: EQUIPMENT[e.eq]?.label || e.eq, type: e.type === 'isolation' ? '단관절' : '다관절',
       prescription: `${e.sets}세트 × ${e.repMin}–${e.repMax}회, 목표 RPE ${e.rpe}, 휴식 ${e.rest}초, 증량 단위 ${e.inc}kg`,
       weight: e.weight == null ? null : `${e.weight}kg`,
-      recent: (historyByEx[e.id] || []).slice(0, 2).map((h) => h.sets.filter((x) => x.done).map(setTxt).join(', ')),
+      recent: (historyByEx[e.id] || []).slice(0, 2).map((h) => h.sets.filter((x) => x.done && !x.warmup).map(setTxt).join(', ')),
     }),
   }));
   const prompt = `${profileText(profile)}
