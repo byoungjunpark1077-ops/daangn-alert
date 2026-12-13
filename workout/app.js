@@ -1,8 +1,8 @@
 import {
-  GOALS, LEVELS, LIBRARY, EQUIPMENT, SPLITS, FEEL, feelToRpe, feelOf, effortTxt, uid, roundTo, makeExercise, templateProgram, dayGoal,
+  GOALS, LEVELS, LIBRARY, EQUIPMENT, SPLITS, guessExercise, FEEL, feelToRpe, feelOf, effortTxt, uid, roundTo, makeExercise, templateProgram, dayGoal,
   decide, suggestReps, deloadPlan, deloadDue, e1rm, sessionVolume,
 } from './engine.js';
-import { generateProgram, reviewTraining, planToday, orderDay } from './ai.js';
+import { generateProgram, reviewTraining, planToday, arrangeDay } from './ai.js';
 
 /* ---------- 저장소 ---------- */
 const K = 'wk.';
@@ -91,6 +91,8 @@ function selectedDay() {
 
 // 규칙 엔진의 오늘 판단 (지난번 운동 끝날 때 정해 둔 것)
 function engineVerdict(ex) {
+  if (ex.pending) return { key: 'find', weight: null, reason: 'AI 트레이너가 처방을 정하고 있어요.' };
+  if (ex.estimated && ex.weight != null && !historyFor(ex.id).length) return { key: 'find', weight: ex.weight, reason: `AI가 추정한 시작 무게예요. 첫 세트를 해 보고 ${ex.repMin}~${ex.repMax}회를 ${effortTxt(ex.rpe)} 할 수 있게 맞춰 주세요.${ex.tip ? ` ${ex.tip}` : ''}` };
   if (ex.weight == null) return { key: 'find', weight: null, reason: `기록이 없어요. ${ex.repMin}~${ex.repMax}회를 ${effortTxt(ex.rpe)} 할 수 있는 무게를 찾아 적어 주세요.` };
   const last = historyFor(ex.id)[0];
   if (!last || !last.action || last.action === 'skip') return { key: 'hold', weight: ex.weight, reason: '정해 둔 무게로 시작해요.' };
@@ -113,7 +115,7 @@ function render() {
   flushInputs();
   if (!S.profile) return renderOnboarding();
   if (!S.program) return renderStartChoice();
-  const tabs = [['today', '오늘', '🏋️'], ['program', '프로그램', '📋'], ['history', '기록', '📈'], ['coach', 'AI 코치', '✨'], ['settings', '설정', '⚙️']];
+  const tabs = [['today', '오늘', '🏋️'], ['program', '프로그램', '📋'], ['history', '기록', '📈'], ['coach', 'AI 트레이너', '✨'], ['settings', '설정', '⚙️']];
   app.innerHTML = `
     <div class="screen">${({ today: viewToday, program: viewProgram, history: viewHistory, coach: viewCoach, settings: viewSettings })[S.tab]()}</div>
     <nav class="tabs">${tabs.map(([id, label, ic]) => `<button data-tab="${id}" class="${S.tab === id ? 'on' : ''}"><span>${ic}</span>${label}</button>`).join('')}</nav>`;
@@ -248,10 +250,10 @@ function showCriteria() {
 }
 
 /* ----- 오늘 ----- */
-function verdictBlock(key, weight, reps, reason, tag) {
+function verdictBlock(key, weight, reps, reason, tag, sets) {
   const v = V[key] || V.hold;
   return `<div class="verdict ${v.cls}"><div class="v-head"><span class="badge">${tag ? `${tag} ` : ''}${v.icon} ${v.label}</span>
-    <span class="next">${key === 'find' && !weight ? '무게 찾기' : `${kg(weight)}${reps ? ` × ${reps}회` : ''}`}</span></div>
+    <span class="next">${key === 'find' && !weight ? '무게 찾기' : `${kg(weight)}${reps ? ` × ${reps}회` : ''}${sets ? ` × ${sets}세트` : ''}`}</span></div>
     ${reason ? `<p>${esc(reason)}</p>` : ''}</div>`;
 }
 
@@ -286,7 +288,7 @@ function viewToday() {
     <div class="card feel"><b>오늘 컨디션</b>${aiOn ? ' <small class="muted">(AI가 판단에 반영해요)</small>' : ''}
       <div class="chips wrap">${FEELINGS.map((f) => `<button class="chip ${S.state.feeling === f ? 'on' : ''}" data-act="feel" data-v="${f}">${f}</button>`).join('')}</div></div>
     <button class="btn primary big" data-act="start" ${day.exercises.length ? '' : 'disabled'}>${aiOn ? '운동 시작 · ✨ AI가 오늘 무게 확인' : '운동 시작'}</button>
-    ${S.apiKey ? '' : '<p class="muted small center">AI 코치 탭에서 API 키를 넣으면 시작할 때 AI가 오늘 무게를 한 번 더 판단해요.</p>'}`;
+    ${S.apiKey ? '' : '<p class="muted small center">AI 트레이너 탭에서 API 키를 넣으면 시작할 때 AI가 오늘 무게를 한 번 더 판단해요.</p>'}`;
 }
 
 function startSession() {
@@ -324,7 +326,7 @@ async function askAiToday() {
     for (const r of out.exercises) {
       const e = c.entries.find((x) => x.exId === r.exerciseId); if (!e) continue;
       const step = e.plan.inc || 2.5;
-      e.ai = { key: AI_V[r.verdict] || 'hold', weight: r.weightKg > 0 ? roundTo(r.weightKg, Math.min(step, 2.5) / 2) : null, reps: clamp(r.targetReps, 1, 60, null), reason: r.reason };
+      e.ai = { key: AI_V[r.verdict] || 'hold', weight: r.weightKg > 0 ? roundTo(r.weightKg, Math.min(step, 2.5) / 2) : null, reps: clamp(r.targetReps, 1, 60, null), sets: clamp(r.sets, 1, 10, null), reason: r.reason };
       // 아직 손대지 않은 종목이면 AI 무게·횟수를 바로 채움
       if (!e.touched && !e.sets.some((s) => s.done)) applyAi(e);
     }
@@ -337,6 +339,12 @@ async function askAiToday() {
 
 function applyAi(e) {
   if (!e.ai) return;
+  // 세트 수: 아직 안 한 세트만 늘리거나 줄임
+  if (e.ai.sets) {
+    const done = e.sets.filter((s) => s.done).length;
+    while (e.sets.length < e.ai.sets) { const last = e.sets.at(-1) || { w: '', reps: e.plan.repMin }; e.sets.push({ w: last.w, reps: last.reps, rpe: '', feel: '', done: false }); }
+    while (e.sets.length > Math.max(e.ai.sets, done) && !e.sets.at(-1).done) e.sets.pop();
+  }
   for (const s of e.sets) {
     if (s.done) continue;
     if (e.ai.weight != null) s.w = e.ai.weight;
@@ -357,17 +365,17 @@ function viewSession(cur) {
     ${cur.entries.map((e, ei) => {
       const ai = e.ai; const en = e.engine;
       const last = historyFor(e.exId)[0];
-      const showAiApply = ai && ai.weight != null && e.sets.some((s) => !s.done && Number(s.w) !== ai.weight);
+      const showAiApply = ai && ((ai.weight != null && e.sets.some((s) => !s.done && Number(s.w) !== ai.weight)) || (ai.sets && e.sets.length !== ai.sets && e.sets.filter((s) => s.done).length <= ai.sets));
       return `
       <section class="card ex" data-ei="${ei}">
         <div class="ex-head"><h3>${esc(e.name)}</h3><span class="eq">${eqLabel(e.eq)}</span></div>
         ${e.memo ? `<small class="memo">${esc(e.memo)}</small>` : ''}
         <small class="muted">${e.plan.sets}세트 × ${e.plan.repMin}–${e.plan.repMax}회 · ${effortTxt(e.plan.rpe)}</small>
         ${last ? `<small class="last">지난번(${daysAgo(last.date)}) ${esc(setsTxt(last.sets))}</small>` : ''}
-        ${ai ? verdictBlock(ai.key, ai.weight, ai.reps, ai.reason, '✨ AI')
+        ${ai ? verdictBlock(ai.key, ai.weight, ai.reps, ai.reason, '✨ AI', ai.sets)
           : verdictBlock(cur.deload ? 'hold' : en.key, en.weight, null, cur.deload ? '디로드라 같은 무게로 가볍게.' : en.reason)}
         ${ai && (ai.key !== en.key || ai.weight !== en.weight) ? `<small class="muted engine-note">규칙 엔진: ${V[en.key]?.label || ''} ${en.weight == null ? '' : kg(en.weight)}</small>` : ''}
-        ${showAiApply ? '<button class="btn tiny" data-act="apply-ai">AI 무게로 채우기</button>' : ''}
+        ${showAiApply ? '<button class="btn tiny" data-act="apply-ai">AI 처방으로 채우기</button>' : ''}
         ${e.plan.weight == null && !ai?.weight ? `<p class="hint">가볍게 몸을 푼 뒤 <b>${e.plan.repMin}~${e.plan.repMax}회를 ${effortTxt(e.plan.rpe)}</b> 할 수 있는 무게를 적어 주세요. 다음부터는 앱이 정해 줘요.</p>` : ''}
         <div class="sets">
           <div class="set head"><span>세트</span><span>kg</span><span>횟수</span><span></span></div>
@@ -403,7 +411,7 @@ function finishSession() {
     const d = decide({ ...ex, sets: e.plan.sets }, sets, { deload: cur.deload });
     if (d.nextWeight == null && sets.some((s) => s.done)) d.nextWeight = sets.find((s) => s.done).w;
     e.decision = d;
-    if (d.action !== 'skip') { ex.weight = d.nextWeight; ex.failStreak = d.failStreak; }
+    if (d.action !== 'skip') { ex.weight = d.nextWeight; ex.failStreak = d.failStreak; ex.estimated = false; }
   }
   cur.finishedAt = new Date().toISOString();
   delete cur.ai;
@@ -423,7 +431,7 @@ function showSummary(sess) {
       return `<div class="verdict ${v.cls}"><div class="v-head"><span class="badge">${v.icon} ${v.label}</span><b>${esc(e.name)}</b>
         <span class="next">다음 ${kg(e.decision.nextWeight)}</span></div><p>${esc(e.decision.reason)}</p></div>`;
     }).join('')}</div>
-    <div class="btns"><button class="btn" data-close>닫기</button>${S.apiKey ? '<button class="btn primary" data-go-coach>AI 코치 전체 검토</button>' : ''}</div>`,
+    <div class="btns"><button class="btn" data-close>닫기</button>${S.apiKey ? '<button class="btn primary" data-go-coach>AI 트레이너 전체 검토</button>' : ''}</div>`,
   (m, close) => { m.querySelector('[data-go-coach]')?.addEventListener('click', () => { close(); S.tab = 'coach'; render(); runReview(''); }); });
 }
 
@@ -485,12 +493,12 @@ function viewProgram() {
       <section class="card day" data-di="${di}">
         <button class="day-head as-btn" data-act="edit-day"><h3>${esc(d.name)} <span class="goal-tag">${GOALS[dayGoal(d, S.profile)].label}</span></h3><span class="muted small">설정 ›</span></button>
         ${d.memo ? `<p class="muted small">${esc(d.memo)}</p>` : ''}
-        ${S.busy === 'order:' + d.id ? '<div class="notice ai">✨ AI가 순서를 정하는 중…</div>' : ''}
+        ${S.busy === 'order:' + d.id ? '<div class="notice ai">✨ AI 트레이너가 처방과 순서를 정하는 중… (30초쯤)</div>' : ''}
         ${d.orderNote ? `<div class="notice ai small">✨ ${esc(d.orderNote)} ${d.prevOrder ? '<button class="btn tiny" data-act="undo-order">되돌리기</button>' : ''}</div>` : ''}
         ${d.exercises.map((ex, xi) => `
           <button class="plan-row as-btn" data-act="edit-ex" data-xi="${xi}">
             <div><b><span class="ord">${xi + 1}</span>${esc(ex.name)}</b> <span class="eq">${eqLabel(ex.eq)}</span>${d.orderReasons?.[ex.id] ? `<small class="why">↳ ${esc(d.orderReasons[ex.id])}</small>` : ''}<small>${ex.sets}×${ex.repMin}–${ex.repMax} · ${effortTxt(ex.rpe)} · +${ex.inc}kg씩${ex.memo ? ` · ${esc(ex.memo)}` : ''}</small></div>
-            <div class="w">${ex.weight == null ? '<span class="tag">무게 찾기</span>' : kg(ex.weight)}</div>
+            <div class="w">${ex.pending ? '<span class="tag">✨ 정하는 중</span>' : ex.weight == null ? '<span class="tag">무게 찾기</span>' : `${kg(ex.weight)}${ex.estimated ? '<small>AI 추정</small>' : ''}`}</div>
           </button>`).join('')}
         <div class="btns"><button class="btn tiny" data-act="add-ex">+ 종목 추가</button>
           ${d.exercises.length > 1 ? `<button class="btn tiny" data-act="order-day" ${S.busy ? 'disabled' : ''}>✨ 순서 정하기</button>` : ''}</div>
@@ -542,7 +550,7 @@ function editDay(di) {
 
 // 종목을 넣으면 AI 키가 있을 때 순서를 바로 정함
 function afterAdd(day) {
-  if (S.apiKey && day.exercises.length > 1) reorderDay(day.id);
+  if (S.apiKey) reorderDay(day.id);
   else toast(day.exercises.length > 1 ? "추가했어요. '순서 정하기'로 순서를 정리할 수 있어요" : '추가했어요');
 }
 
@@ -553,23 +561,25 @@ function editExercise(di, xi) {
     const groups = [['하체 다관절', (e) => e.body === 'lower' && e.type === 'compound'], ['하체 단관절', (e) => e.body === 'lower' && e.type === 'isolation'],
       ['상체 다관절', (e) => e.body === 'upper' && e.type === 'compound'], ['상체 단관절', (e) => e.body === 'upper' && e.type === 'isolation']];
     modal(`<h2>${esc(day.name)}에 종목 추가</h2>
-      <h4>직접 입력 (헬스장 기구 그대로)</h4>
-      <label>종목 이름<input id="c-name" placeholder="예: 해머 스트렝스 체스트 프레스"></label>
-      <div class="row2"><label>기구<select id="c-eq">${eqOptions('machine')}</select></label>
-      <label>종류<select id="c-type"><option value="compound">다관절(여러 관절)</option><option value="isolation">단관절(한 관절)</option></select></label></div>
-      <label>메모(선택: 시트 높이, 그립, 기구 위치 등 — AI도 읽어요)<input id="c-memo" placeholder="예: 시트 4번, 와이드 그립"></label>
-      <button class="btn primary" id="custom-add">추가</button>
-      <h4>또는 목록에서 고르기</h4>
-      ${groups.map(([g, fn]) => `<p class="small muted">${g}</p><div class="chips wrap">${LIBRARY.filter(fn).map((e) => `<button class="chip" data-lib="${e.id}">${esc(e.name)} <small>${eqLabel(e.eq)}</small></button>`).join('')}</div>`).join('')}
+      <p class="muted small">이름만 적으면 ${S.apiKey ? '✨ AI 트레이너가 기구·세트·횟수·시작 무게·순서를 정해 줘요' : '이름으로 기구를 짐작하고 목표에 맞는 기본 처방을 넣어요 (AI 키를 넣으면 AI가 정해 줘요)'}. 여러 개는 한 줄에 하나씩.</p>
+      <label>종목 이름<textarea id="c-names" rows="3" placeholder="예:\n해머 스트렝스 체스트 프레스\n케이블 크로스오버"></textarea></label>
+      <button class="btn primary big" id="custom-add">추가</button>
+      <details class="more"><summary>목록에서 고르기</summary>
+      ${groups.map(([g, fn]) => `<p class="small muted">${g}</p><div class="chips wrap">${LIBRARY.filter(fn).map((e) => `<button class="chip" data-lib="${e.name}">${esc(e.name)}</button>`).join('')}</div>`).join('')}
+      </details>
       <div class="btns"><button class="btn" data-close>닫기</button></div>`, (m, close) => {
+      const ta = m.querySelector('#c-names');
       m.addEventListener('click', (e) => {
-        const id = e.target.closest('[data-lib]')?.dataset.lib; if (!id) return;
-        day.exercises.push(makeExercise(id, S.profile, {}, goal)); persist(); close(); render(); afterAdd(day);
+        const n = e.target.closest('[data-lib]')?.dataset.lib; if (!n) return;
+        ta.value = (ta.value.trim() ? ta.value.trim() + '\n' : '') + n; ta.focus();
       });
       m.querySelector('#custom-add').onclick = () => {
-        const name = m.querySelector('#c-name').value.trim(); if (!name) return toast('종목 이름을 적어 주세요');
-        const eq = m.querySelector('#c-eq').value;
-        day.exercises.push(makeExercise({ name, type: m.querySelector('#c-type').value, eq, inc: EQUIPMENT[eq].step }, S.profile, { memo: m.querySelector('#c-memo').value.trim() }, goal));
+        const names = ta.value.split('\n').map((x) => x.trim()).filter(Boolean);
+        if (!names.length) return toast('종목 이름을 적어 주세요');
+        for (const name of names) {
+          const g = guessExercise(name);
+          day.exercises.push(makeExercise(g, S.profile, { pending: !!S.apiKey, memo: /원\s*암/.test(name) ? '한 팔 기준' : '' }, goal));
+        }
         persist(); close(); render(); afterAdd(day);
       };
     });
@@ -605,7 +615,7 @@ function editExercise(di, xi) {
         sets: Math.max(1, n('sets', 3)), repMin, repMax: Math.max(repMin, n('repMax', repMin)),
         rpe: clamp(n('rpe', 8), 5, 10, 8), inc: Math.max(0.25, n('inc', 2.5)), rest: Math.max(0, n('rest', 90)),
       };
-      if (day.exercises[xi].weight !== ex.weight) day.exercises[xi].failStreak = 0;
+      if (day.exercises[xi].weight !== ex.weight) { day.exercises[xi].failStreak = 0; day.exercises[xi].estimated = false; }
       persist(); close(); render();
     };
     m.querySelector('[data-reset]').onclick = () => {
@@ -625,9 +635,12 @@ function editExercise(di, xi) {
 
 // 종목 순서 정하기: 키가 있으면 AI, 없으면 규칙(다관절 먼저, 단관절 나중)
 async function reorderDay(dayId) {
-  const day = findDay(dayId); if (!day || day.exercises.length < 2) return;
+  const day = findDay(dayId); if (!day || !day.exercises.length) return;
+  const hasPending = day.exercises.some((e) => e.pending);
+  if (day.exercises.length < 2 && !hasPending) return;
   const before = day.exercises.map((e) => e.id);
   if (!S.apiKey) {
+    for (const e of day.exercises) e.pending = false;
     const rank = (e) => (e.type === 'isolation' ? 1 : 0);
     day.exercises = day.exercises.map((e, i) => [e, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((x) => x[0]);
     day.prevOrder = before;
@@ -637,18 +650,36 @@ async function reorderDay(dayId) {
   }
   S.busy = 'order:' + dayId; render();
   try {
-    const out = await orderDay({ apiKey: S.apiKey, profile: S.profile, day });
+    const historyByEx = Object.fromEntries(day.exercises.map((e) => [e.id, historyFor(e.id)]));
+    const out = await arrangeDay({ apiKey: S.apiKey, profile: S.profile, day, historyByEx });
     const d = findDay(dayId);
     if (d) {
       const byId = new Map(d.exercises.map((e) => [e.id, e]));
+      // 새로 넣은 종목: 트레이너 처방 적용
+      for (const o of out.order) {
+        const e = byId.get(o.exerciseId); if (!e?.pending) continue;
+        const repMin = clamp(o.repMin, 1, 50, e.repMin);
+        const inc = clamp(o.incrementKg, 0.5, 20, e.inc);
+        Object.assign(e, {
+          type: o.type === 'isolation' ? 'isolation' : 'compound', eq: EQUIPMENT[o.equipment] ? o.equipment : e.eq,
+          sets: clamp(o.sets, 1, 10, e.sets), repMin, repMax: Math.max(repMin, clamp(o.repMax, 1, 60, e.repMax)),
+          rpe: roundTo(clamp(o.rpe, 5, 10, e.rpe), 0.5), rest: clamp(o.restSec, 20, 600, e.rest), inc,
+          weight: o.startWeightKg > 0 ? roundTo(o.startWeightKg, Math.min(inc, 2.5)) : null,
+          estimated: o.startWeightKg > 0, tip: o.howTo || '', pending: false,
+        });
+      }
       d.exercises = out.order.map((o) => byId.get(o.exerciseId)).filter(Boolean);
       for (const e of byId.values()) if (!d.exercises.includes(e)) d.exercises.push(e); // 그 사이 추가된 종목 보존
       d.prevOrder = before;
       d.orderNote = out.note;
       d.orderReasons = Object.fromEntries(out.order.filter((o) => o.reason).map((o) => [o.exerciseId, o.reason]));
-      persist(); toast('AI가 순서를 정했어요');
+      persist(); toast(hasPending ? 'AI 트레이너가 처방과 순서를 정했어요' : 'AI가 순서를 정했어요');
     }
-  } catch (err) { toast(`순서 정하기 실패: ${err.message}`); }
+  } catch (err) {
+    // 실패하면 기본 처방으로 두고 나중에 '순서 정하기'로 다시 시도 가능
+    const d = findDay(dayId); if (d) for (const e of d.exercises) if (e.pending) e.pending = false;
+    persist(); toast(`AI 트레이너 실패: ${err.message} (기본 처방으로 넣었어요)`);
+  }
   S.busy = null; render();
 }
 
@@ -721,7 +752,7 @@ function viewHistory() {
       </details>`).join('')}`;
 }
 
-/* ----- AI 코치 ----- */
+/* ----- AI 트레이너 ----- */
 function keyForm() {
   return `<p class="muted small">키는 이 기기 브라우저에만 저장되고 Anthropic API로만 보내져요. 쓴 만큼 요금이 나오니 <a href="https://console.anthropic.com/settings/limits" target="_blank" rel="noopener">콘솔</a>에서 월 사용 한도를 걸어 두세요.</p>
     <div class="row-inline"><input id="key" type="password" autocomplete="off" placeholder="${S.apiKey ? '저장됨 (바꾸려면 새 키 입력)' : 'sk-ant-...'}">
@@ -729,8 +760,8 @@ function keyForm() {
 }
 
 function viewCoach() {
-  if (!S.apiKey) return `<header class="top"><h2>✨ AI 코치</h2></header>
-    <div class="card"><p>AI 코치는 Claude가 지난 기록을 읽고 <b>운동 시작할 때 오늘 무게를 판단</b>해 주고, 전체 흐름을 검토해 처방 조정과 디로드 시점을 제안해요. 규칙 엔진은 키 없이도 항상 동작합니다.</p>
+  if (!S.apiKey) return `<header class="top"><h2>✨ AI 트레이너</h2></header>
+    <div class="card"><p>AI 트레이너는 Claude가 퍼스널 트레이너처럼 일해요. 종목 이름만 넣으면 <b>기구·세트·횟수·시작 무게·순서</b>를 정하고, <b>운동 시작할 때 지난 기록을 보고 오늘 무게·세트·횟수</b>를 정해 주고, 전체 흐름을 검토해 처방 조정과 디로드 시점을 제안해요. 규칙 엔진은 키 없이도 항상 동작합니다.</p>
     <p>쓰려면 <b>Anthropic API 키</b>가 필요해요. <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Anthropic 콘솔</a>에서 키를 만든 뒤 여기에 넣어 주세요.</p>
     ${keyForm()}</div>`;
   const r = S.state.lastReview;
@@ -738,7 +769,7 @@ function viewCoach() {
   const FIELD = { weight: '무게(kg)', sets: '세트', repMin: '최소 횟수', repMax: '최대 횟수', rpe: '강도(10=한계, 8=1~2회 남김)', inc: '증량 단위(kg)', rest: '휴식(초)' };
   const draft = S.state.draftProgram;
   return `
-    <header class="top"><h2>✨ AI 코치</h2><button class="btn tiny" data-act="criteria">판단 기준</button></header>
+    <header class="top"><h2>✨ AI 트레이너</h2><button class="btn tiny" data-act="criteria">판단 기준</button></header>
     <section class="card">
       <label class="checkline"><input type="checkbox" id="ai-auto" ${S.state.aiAuto ? 'checked' : ''}> 운동 시작할 때 AI가 오늘 무게를 확인 <small class="muted">(시작할 때마다 1회 호출)</small></label>
     </section>

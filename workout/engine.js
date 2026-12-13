@@ -207,6 +207,23 @@ export function prescription(goal, level, type) {
   return p;
 }
 
+// 키가 없을 때 이름만 보고 기구·종류를 짐작
+export function guessExercise(name) {
+  const n = name.replace(/\s/g, '');
+  const iso = /(레이즈|컬|익스텐션|플라이|크로스오버|펙덱|푸시다운|킥백|크런치|어브덕|어덕|카프|풀오버|스트레이트암|리어델트)/.test(n);
+  let eq = 'machine';
+  if (/MTS|셀렉|핀머신/i.test(n)) eq = 'machine';
+  else if (/덤벨/.test(n)) eq = 'dumbbell';
+  else if (/바벨|데드리프트|백스쿼트|프론트스쿼트/.test(n)) eq = 'barbell';
+  else if (/스미스/.test(n)) eq = 'smith';
+  else if (/케이블|푸시다운|페이스풀|풀다운/.test(n) && !/해머|머신|원암/.test(n)) eq = 'cable';
+  else if (/해머|원판|레그프레스|브이스쿼트|핵스쿼트|펜듈럼|T바/.test(n)) eq = 'plate';
+  else if (/풀업|친업|딥스/.test(n)) eq = 'bodyweight';
+  const lower = /(스쿼트|레그|런지|데드|힙|카프|스텝업|어브덕|어덕|글루트)/.test(n);
+  const inc = lower && (eq === 'plate' || eq === 'barbell') && !iso ? 5 : STEP[eq];
+  return { name: name.trim(), type: iso ? 'isolation' : 'compound', eq, inc, body: lower ? 'lower' : 'upper' };
+}
+
 export const dayGoal = (day, profile) => (day && GOALS[day.goal] ? day.goal : profile.goal);
 
 // goal: 운동일 목표(없으면 기본 목표)

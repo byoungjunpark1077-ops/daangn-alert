@@ -99,9 +99,10 @@ const TODAY_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['exerciseId', 'verdict', 'weightKg', 'targetReps', 'reason'],
+        required: ['exerciseId', 'verdict', 'weightKg', 'sets', 'targetReps', 'reason'],
         properties: {
           exerciseId: { type: 'string', description: '입력 JSON의 id 그대로' },
+          sets: { type: 'integer', description: '오늘 할 작업 세트 수. 보통 처방 세트 수 그대로, 컨디션이 나쁘거나 오래 쉬었으면 줄임' },
           verdict: { type: 'string', enum: ['increase', 'same_again', 'more_reps', 'decrease', 'find_weight'],
             description: 'increase=증량, same_again=같은 무게 한 번 더, more_reps=같은 무게로 횟수 늘리기, decrease=감량, find_weight=기록이 없어 무게 찾기' },
           weightKg: { type: 'number', description: '오늘 작업 세트 무게(kg). find_weight면 0' },
@@ -222,7 +223,7 @@ export async function planToday({ apiKey, profile, day, entries, feeling, deload
     id: ex.id, exercise: exInfo(ex), type: ex.type === 'isolation' ? '단관절' : '다관절',
     prescription: `${ex.sets}세트 × ${ex.repMin}–${ex.repMax}회, 목표 RPE ${ex.rpe}, 증량 단위 ${ex.inc}kg`,
     failStreak: ex.failStreak || 0,
-    engine: engine.weight == null ? '기록 없음(무게 찾기)' : `${engine.weight}kg, ${engine.label}`,
+    engine: engine.weight == null ? '기록 없음(무게 찾기)' : `${engine.weight}kg, ${engine.label}${ex.estimated ? ' (AI 추정 시작 무게, 아직 해 본 적 없음)' : ''}`,
     history: history.slice(0, 4).map((h) => ({
       daysAgo: Math.round((today - new Date(h.date)) / 86400000),
       sets: h.sets.filter((x) => x.done).map(setTxt).join(', '),
@@ -236,7 +237,8 @@ export async function planToday({ apiKey, profile, day, entries, feeling, deload
 종목별 처방과 지난 기록(history는 최신순, daysAgo = 며칠 전):
 ${JSON.stringify(data)}
 
-종목마다 오늘 무게와 목표 횟수를 정하고 증량 여부를 판단해 주세요.
+당신은 이 사람의 퍼스널 트레이너입니다. 종목마다 오늘 무게, 세트 수, 세트당 목표 횟수를 정하고 증량 여부를 판단해 주세요.
+history가 없고 weight가 'AI 추정'인 종목은 그 추정 무게로 시작하되 첫 세트로 맞춰 보라고 reason에 쓰세요.
 기준:
 0. 세트 기록의 (가벼움/적당함/무거움)은 그 세트의 느낌입니다. 가벼움 ≈ 목표 RPE −2, 적당함 ≈ 목표 RPE, 무거움 ≈ 목표 RPE +1.5 이상(한계 근처). 느낌이 없는 세트는 적당함으로 봅니다.
 1. 지난번에 모든 세트에서 횟수 상한을 가벼움이나 적당함으로 채웠으면 증량 단위만큼 증량. 모두 가벼움이었으면 두 단계까지 가능.
@@ -250,48 +252,71 @@ ${JSON.stringify(data)}
   return ask({ apiKey, schema: TODAY_SCHEMA, prompt, effort: 'low' });
 }
 
-const ORDER_SCHEMA = {
+const ARRANGE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   required: ['note', 'order'],
   properties: {
-    note: { type: 'string', description: '이 순서로 정한 이유를 한두 문장으로' },
+    note: { type: 'string', description: '이 순서와 처방으로 정한 이유를 한두 문장으로' },
     order: {
       type: 'array',
       description: '입력된 종목 전부를 할 순서대로. 하나도 빼거나 더하지 말 것',
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['exerciseId', 'reason'],
+        required: ['exerciseId', 'reason', 'type', 'equipment', 'sets', 'repMin', 'repMax', 'rpe', 'restSec', 'incrementKg', 'startWeightKg', 'howTo'],
         properties: {
           exerciseId: { type: 'string', description: '입력 JSON의 id 그대로' },
           reason: { type: 'string', description: '이 자리에 둔 이유, 짧게' },
+          type: { type: 'string', enum: ['compound', 'isolation'] },
+          equipment: { type: 'string', enum: Object.keys(EQUIPMENT), description: '이름으로 판단. 해머 스트렝스 등 원판 끼우는 머신은 plate, 핀 꽂는 머신은 machine' },
+          sets: { type: 'integer' },
+          repMin: { type: 'integer' },
+          repMax: { type: 'integer' },
+          rpe: { type: 'number', description: '목표 RPE (6~10, 0.5 단위)' },
+          restSec: { type: 'integer' },
+          incrementKg: { type: 'number', description: '한 번 증량할 무게. 그 기구에서 실제로 올릴 수 있는 단위' },
+          startWeightKg: { type: 'number', description: '시작 무게 추정(kg). 근거가 너무 없으면 0' },
+          howTo: { type: 'string', description: '새 종목만: 첫날 무게 맞추는 법이나 자세 핵심 한 문장. 기존 종목은 빈 문자열' },
         },
       },
     },
   },
 };
 
-// 운동일 종목 순서 정하기
-export async function orderDay({ apiKey, profile, day }) {
+/**
+ * 퍼스널 트레이너: 운동일의 종목 순서를 정하고, 새로 넣은 종목(isNew)은 처방(기구·세트·횟수·강도·휴식·증량 단위·시작 무게)까지 정함
+ * historyByEx: { [exerciseId]: [{date, sets}] }
+ */
+export async function arrangeDay({ apiKey, profile, day, historyByEx = {} }) {
   const data = day.exercises.map((e) => ({
-    id: e.id, exercise: exInfo(e), type: e.type === 'isolation' ? '단관절' : '다관절',
-    prescription: `${e.sets}세트 × ${e.repMin}–${e.repMax}회`, weight: e.weight == null ? null : `${e.weight}kg`,
+    id: e.id, name: e.name, memo: e.memo || undefined,
+    isNew: !!e.pending,
+    ...(e.pending ? {} : {
+      equipment: EQUIPMENT[e.eq]?.label || e.eq, type: e.type === 'isolation' ? '단관절' : '다관절',
+      prescription: `${e.sets}세트 × ${e.repMin}–${e.repMax}회, 목표 RPE ${e.rpe}, 휴식 ${e.rest}초, 증량 단위 ${e.inc}kg`,
+      weight: e.weight == null ? null : `${e.weight}kg`,
+      recent: (historyByEx[e.id] || []).slice(0, 2).map((h) => h.sets.filter((x) => x.done).map(setTxt).join(', ')),
+    }),
   }));
   const prompt = `${profileText(profile)}
 
+당신은 이 사람의 퍼스널 트레이너입니다.
 운동일: ${dayInfo(day, profile)}
-이 날 할 종목(지금 적힌 순서):
+이 날 할 종목(지금 적힌 순서, isNew=true는 방금 이름만 넣은 종목):
 ${JSON.stringify(data)}
 
-이 종목들을 한 번의 운동에서 할 가장 좋은 순서로 정해 주세요. 종목을 빼거나 더하지 말고 순서만 정합니다.
-기준:
-- 운동일 목표의 핵심 종목(가장 무겁고 여러 관절을 쓰는 것)을 힘이 가장 많을 때인 앞쪽에. 근력 목표면 특히 그렇습니다.
+1) 모든 종목을 한 번의 운동에서 할 가장 좋은 순서로 정해 주세요. 빼거나 더하지 말고 순서만.
+- 운동일 목표의 핵심 종목(가장 무겁고 여러 관절을 쓰는 것)을 힘이 가장 많은 앞쪽에.
 - 다관절 → 한 다리·한 팔 운동 → 단관절 순서가 기본.
-- 같은 근육을 먼저 지치게 해서 뒤의 핵심 종목을 망치지 않게 (예: 삼두·어깨 단관절은 프레스 뒤로).
+- 같은 근육을 먼저 지치게 해서 뒤의 핵심 종목을 망치지 않게.
 - 비슷한 동작이 여러 개면 방향을 섞어서 (예: 수직 당기기와 수평 당기기를 번갈아).
-- 메모(부상, 한 팔 기준 등)가 있으면 반영.`;
-  const out = await ask({ apiKey, schema: ORDER_SCHEMA, prompt, effort: 'low' });
+2) isNew=true인 종목은 이름을 보고 기구·종류를 판단하고, 운동일 목표와 수준에 맞게 세트·횟수 범위·목표 RPE·휴식·증량 단위·시작 무게를 정해 주세요.
+- 시작 무게는 같은 날 다른 종목의 무게·기록, 알고 있는 무게, 체중, 수준을 근거로 보수적으로(목표보다 약간 가볍게) 추정. 정말 근거가 없으면 0.
+- 이름에 '원 암'이 있으면 한 팔 기준 무게.
+- 하루 전체 세트 수와 시간이 약 ${profile.minutes || 60}분 안에 끝나도록.
+3) isNew=false인 종목은 처방 값을 입력 그대로 다시 적고(앱이 무시함) howTo는 빈 문자열.`;
+  const out = await ask({ apiKey, schema: ARRANGE_SCHEMA, prompt, effort: 'medium' });
   // 빠지거나 중복·없는 id가 있어도 종목이 사라지지 않게 정리
   const ids = new Set(day.exercises.map((e) => e.id));
   const seen = new Set();
