@@ -1,0 +1,175 @@
+// AI 코치: Claude API로 (1) 목표에 맞는 프로그램 짜기 (2) 기록을 보고 처방 조정 제안
+// API 키는 이 기기의 브라우저 저장소에만 있고, Anthropic API로만 보냅니다.
+// SDK는 필요할 때만 불러옵니다(오프라인에서도 앱 나머지는 그대로 동작).
+
+import { GOALS, LEVELS } from './engine.js';
+
+const MODEL = 'claude-opus-5-5';
+
+let sdkPromise = null;
+const loadSdk = () => (sdkPromise ||= import('./vendor/anthropic-sdk.mjs'));
+
+const SYSTEM = `당신은 근거 기반 트레이닝을 하는 한국어 웨이트 트레이닝 코치입니다.
+사용자의 목표, 수준, 운동 기록을 보고 세트·횟수·강도(RPE)·무게와 증량 시점을 정합니다.
+원칙:
+- 점진적 과부하는 이중 점진(횟수 범위 상한을 모든 세트에서 채우면 증량) 방식을 기본으로 합니다.
+- 강도는 RPE(10 = 더 이상 못 함, 8 = 2회 남음)로 표현합니다.
+- 보수적으로 판단합니다. 근거 없이 큰 폭으로 올리지 않고, 정체·통증·수면 부족 신호가 있으면 유지나 디로드를 권합니다.
+- 통증이나 부상 이야기가 나오면 무리하지 말고 전문가 진료를 권합니다. 의학적 진단은 하지 않습니다.
+- 답은 짧고 구체적인 한국어로, 반말 없이 존댓말로 씁니다.`;
+
+const PROGRAM_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['name', 'notes', 'days'],
+  properties: {
+    name: { type: 'string', description: '프로그램 이름 (짧게)' },
+    notes: { type: 'string', description: '이 프로그램의 진행 방법과 증량 원칙을 3~5문장으로' },
+    days: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'exercises'],
+        properties: {
+          name: { type: 'string', description: '예: 상체 A, 하체, 밀기' },
+          exercises: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['name', 'type', 'equipment', 'sets', 'repMin', 'repMax', 'rpe', 'restSec', 'incrementKg', 'startWeightKg'],
+              properties: {
+                name: { type: 'string', description: '한국 헬스장에서 흔히 쓰는 종목 이름' },
+                type: { type: 'string', enum: ['compound', 'isolation'] },
+                equipment: { type: 'string', enum: ['barbell', 'dumbbell', 'machine', 'cable', 'bodyweight'] },
+                sets: { type: 'integer', description: '작업 세트 수 (1~8)' },
+                repMin: { type: 'integer', description: '목표 횟수 범위 하한' },
+                repMax: { type: 'integer', description: '목표 횟수 범위 상한. 모든 세트에서 채우면 증량' },
+                rpe: { type: 'number', description: '목표 RPE (6~10, 0.5 단위)' },
+                restSec: { type: 'integer', description: '세트 간 휴식(초)' },
+                incrementKg: { type: 'number', description: '한 번 증량할 때 올릴 무게(kg). 덤벨은 한 손 기준' },
+                startWeightKg: { type: 'number', description: '추정 시작 무게(kg). 판단할 근거가 없으면 0' },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
+const REVIEW_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['summary', 'adjustments', 'deloadRecommended', 'tips'],
+  properties: {
+    summary: { type: 'string', description: '최근 운동 흐름 평가 2~4문장' },
+    adjustments: {
+      type: 'array',
+      description: '바꾸는 게 확실히 나은 것만. 없으면 빈 배열',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['exerciseId', 'field', 'value', 'reason'],
+        properties: {
+          exerciseId: { type: 'string', description: '프로그램 데이터에 있는 종목 id 그대로' },
+          field: { type: 'string', enum: ['weight', 'sets', 'repMin', 'repMax', 'rpe', 'inc', 'rest'] },
+          value: { type: 'number' },
+          reason: { type: 'string', description: '한 문장' },
+        },
+      },
+    },
+    deloadRecommended: { type: 'boolean', description: '다음 한 주를 디로드로 할지' },
+    tips: { type: 'array', items: { type: 'string' }, description: '실천할 조언 0~3개' },
+  },
+};
+
+export function friendlyError(err, Anthropic) {
+  if (Anthropic) {
+    if (err instanceof Anthropic.AuthenticationError) return 'API 키가 올바르지 않아요. 설정에서 키를 다시 확인해 주세요.';
+    if (err instanceof Anthropic.PermissionDeniedError) return '이 API 키로는 이 모델을 쓸 수 없어요. 콘솔에서 권한을 확인해 주세요.';
+    if (err instanceof Anthropic.RateLimitError) return '요청이 많아 잠시 막혔어요. 1분쯤 뒤 다시 시도해 주세요.';
+    if (err instanceof Anthropic.BadRequestError) return `요청이 거절됐어요: ${err.message}`;
+    if (err instanceof Anthropic.APIConnectionError) return '인터넷 연결을 확인해 주세요.';
+    if (err instanceof Anthropic.APIError) return `AI 서버 오류(${err.status ?? '?'}). 잠시 뒤 다시 시도해 주세요.`;
+  }
+  return err?.message || String(err);
+}
+
+async function ask({ apiKey, schema, prompt, effort }) {
+  const { Anthropic, jsonSchemaOutputFormat } = await loadSdk();
+  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2 });
+  try {
+    const res = await client.beta.messages.parse({
+      model: MODEL,
+      max_tokens: 16000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default', // 안전 분류기가 거절하면 서버가 다른 모델로 이어서 처리
+      system: SYSTEM,
+      output_config: { effort, format: jsonSchemaOutputFormat(schema) },
+      messages: [{ role: 'user', content: prompt }],
+    });
+    if (res.stop_reason === 'refusal') throw new Error('AI가 이 요청에는 답하지 않았어요. 내용을 바꿔 다시 시도해 주세요.');
+    if (res.stop_reason === 'max_tokens') throw new Error('답이 너무 길어 중간에 끊겼어요. 다시 시도해 주세요.');
+    if (!res.parsed_output) throw new Error('AI 답을 읽지 못했어요. 다시 시도해 주세요.');
+    return res.parsed_output;
+  } catch (err) {
+    throw new Error(friendlyError(err, Anthropic));
+  }
+}
+
+function profileText(p) {
+  return [
+    `목표: ${GOALS[p.goal]?.label} (${GOALS[p.goal]?.desc})`,
+    `수준: ${LEVELS[p.level]?.label} (${LEVELS[p.level]?.desc})`,
+    `주당 운동 횟수: ${p.days}회, 1회 운동 시간: 약 ${p.minutes || 60}분`,
+    p.sex ? `성별: ${p.sex}` : '',
+    p.bodyweight ? `체중: ${p.bodyweight}kg` : '',
+    p.lifts ? `알고 있는 무게: ${p.lifts}` : '',
+    p.notes ? `기타(부상·장비·선호): ${p.notes}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+export async function generateProgram({ apiKey, profile, request }) {
+  const prompt = `아래 사람에게 맞는 헬스장 웨이트 프로그램을 짜 주세요.
+
+${profileText(profile)}
+${request ? `\n추가 요청: ${request}\n` : ''}
+조건:
+- 운동일은 정확히 ${profile.days}개, 하루 종목은 4~7개, 정해진 시간 안에 끝나도록.
+- 각 종목의 sets, repMin~repMax, rpe, restSec는 목표에 맞게. 다관절 종목을 앞에 배치.
+- incrementKg는 바벨 상체 2.5, 바벨 하체 5, 덤벨 1~2, 머신 5 정도를 기준으로 종목에 맞게.
+- startWeightKg는 체중·알고 있는 무게로 목표 RPE에 맞을 만한 값을 보수적으로 추정하고, 근거가 없으면 0.`;
+  return ask({ apiKey, schema: PROGRAM_SCHEMA, prompt, effort: 'high' });
+}
+
+export async function reviewTraining({ apiKey, profile, program, sessions, question }) {
+  const prog = program.days.map((d) => ({
+    day: d.name,
+    exercises: d.exercises.map((e) => ({
+      id: e.id, name: e.name, type: e.type, sets: e.sets, repMin: e.repMin, repMax: e.repMax,
+      rpe: e.rpe, weight: e.weight, inc: e.inc, rest: e.rest, failStreak: e.failStreak || 0,
+    })),
+  }));
+  const hist = sessions.slice(0, 16).map((s) => ({
+    date: s.date.slice(0, 10), day: s.dayName, deload: !!s.deload, feeling: s.feeling || null,
+    entries: s.entries.map((e) => ({
+      id: e.exId, name: e.name,
+      sets: e.sets.filter((x) => x.done).map((x) => `${x.w}kg×${x.reps}${x.rpe ? `@${x.rpe}` : ''}`).join(', '),
+      decision: e.decision?.action,
+    })),
+  }));
+  const prompt = `${profileText(profile)}
+
+현재 프로그램(JSON):
+${JSON.stringify(prog)}
+
+최근 운동 기록(최신순, decision은 앱의 자동 증량 엔진 판단: up=증량, up2=두 단계 증량, more=같은 무게로 횟수 늘리기, hold=유지, down=감량):
+${JSON.stringify(hist)}
+
+앱 엔진 규칙: 모든 세트에서 repMax를 목표 RPE 이하로 채우면 inc만큼 증량, 2회 연속 repMin 실패 시 10% 감량.
+이 기록을 검토해서, 엔진 판단에 더해 바꾸면 좋은 처방(무게·세트·횟수 범위·RPE·증량 단위·휴식)이 있으면 adjustments에 넣어 주세요.
+exerciseId는 위 JSON의 id를 그대로 쓰세요.${question ? `\n\n사용자 질문: ${question}` : ''}`;
+  return ask({ apiKey, schema: REVIEW_SCHEMA, prompt, effort: 'medium' });
+}

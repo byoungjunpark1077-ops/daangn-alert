@@ -1,0 +1,258 @@
+// 증량 엔진: 목표별 기본 처방 + 이중 점진 과부하(횟수 → 무게) + RPE 자동 조절 + 정체 시 감량·디로드
+// 화면과 상관없는 순수 계산만 있습니다. (node로도 테스트 가능)
+
+export const GOALS = {
+  strength: {
+    label: '근력', desc: '무거운 무게를 적은 횟수로. 1RM을 올리는 게 목표',
+    compound: { sets: 5, repMin: 3, repMax: 5, rpe: 8, rest: 180 },
+    isolation: { sets: 3, repMin: 6, repMax: 10, rpe: 8, rest: 90 },
+  },
+  hypertrophy: {
+    label: '근비대', desc: '근육 크기. 중간 무게로 충분한 볼륨',
+    compound: { sets: 4, repMin: 6, repMax: 10, rpe: 8, rest: 120 },
+    isolation: { sets: 3, repMin: 10, repMax: 15, rpe: 9, rest: 75 },
+  },
+  endurance: {
+    label: '근지구력', desc: '가벼운 무게로 오래, 많이',
+    compound: { sets: 3, repMin: 12, repMax: 20, rpe: 7, rest: 60 },
+    isolation: { sets: 3, repMin: 15, repMax: 25, rpe: 8, rest: 45 },
+  },
+  health: {
+    label: '다이어트·건강', desc: '체지방 감량 중 근육 유지, 전반적인 체력',
+    compound: { sets: 3, repMin: 8, repMax: 12, rpe: 7, rest: 90 },
+    isolation: { sets: 3, repMin: 12, repMax: 15, rpe: 8, rest: 60 },
+  },
+};
+
+export const LEVELS = {
+  beginner: { label: '초급', desc: '꾸준히 한 지 6개월 미만', deloadEvery: 8, setDelta: -1, rpeDelta: -0.5 },
+  intermediate: { label: '중급', desc: '6개월~2년', deloadEvery: 6, setDelta: 0, rpeDelta: 0 },
+  advanced: { label: '고급', desc: '2년 이상, 증량이 느려짐', deloadEvery: 5, setDelta: 0, rpeDelta: 0.5 },
+};
+
+// 장비별 기본 증량 단위(kg)
+const STEP = { barbell: 2.5, dumbbell: 2, machine: 5, cable: 2.5, bodyweight: 2.5 };
+
+// type: compound(다관절) / isolation(단관절), body: upper / lower
+export const LIBRARY = [
+  { id: 'squat', name: '바벨 백스쿼트', type: 'compound', body: 'lower', eq: 'barbell', inc: 5 },
+  { id: 'deadlift', name: '컨벤셔널 데드리프트', type: 'compound', body: 'lower', eq: 'barbell', inc: 5 },
+  { id: 'rdl', name: '루마니안 데드리프트', type: 'compound', body: 'lower', eq: 'barbell', inc: 5 },
+  { id: 'legpress', name: '레그 프레스', type: 'compound', body: 'lower', eq: 'machine', inc: 10 },
+  { id: 'bss', name: '불가리안 스플릿 스쿼트', type: 'compound', body: 'lower', eq: 'dumbbell', inc: 2 },
+  { id: 'hipthrust', name: '바벨 힙 쓰러스트', type: 'compound', body: 'lower', eq: 'barbell', inc: 5 },
+  { id: 'legext', name: '레그 익스텐션', type: 'isolation', body: 'lower', eq: 'machine', inc: 5 },
+  { id: 'legcurl', name: '라잉 레그컬', type: 'isolation', body: 'lower', eq: 'machine', inc: 5 },
+  { id: 'calf', name: '스탠딩 카프 레이즈', type: 'isolation', body: 'lower', eq: 'machine', inc: 5 },
+  { id: 'bench', name: '바벨 벤치프레스', type: 'compound', body: 'upper', eq: 'barbell', inc: 2.5 },
+  { id: 'incdb', name: '인클라인 덤벨 프레스', type: 'compound', body: 'upper', eq: 'dumbbell', inc: 2 },
+  { id: 'ohp', name: '오버헤드 프레스', type: 'compound', body: 'upper', eq: 'barbell', inc: 2.5 },
+  { id: 'chestpress', name: '체스트 프레스 머신', type: 'compound', body: 'upper', eq: 'machine', inc: 5 },
+  { id: 'dbshoulder', name: '덤벨 숄더 프레스', type: 'compound', body: 'upper', eq: 'dumbbell', inc: 2 },
+  { id: 'row', name: '바벨 로우', type: 'compound', body: 'upper', eq: 'barbell', inc: 2.5 },
+  { id: 'latpull', name: '랫 풀다운', type: 'compound', body: 'upper', eq: 'cable', inc: 5 },
+  { id: 'cablerow', name: '시티드 케이블 로우', type: 'compound', body: 'upper', eq: 'cable', inc: 5 },
+  { id: 'dbrow', name: '원암 덤벨 로우', type: 'compound', body: 'upper', eq: 'dumbbell', inc: 2 },
+  { id: 'pullup', name: '풀업(중량)', type: 'compound', body: 'upper', eq: 'bodyweight', inc: 2.5 },
+  { id: 'lateral', name: '사이드 레터럴 레이즈', type: 'isolation', body: 'upper', eq: 'dumbbell', inc: 1 },
+  { id: 'fly', name: '케이블 플라이', type: 'isolation', body: 'upper', eq: 'cable', inc: 2.5 },
+  { id: 'facepull', name: '페이스 풀', type: 'isolation', body: 'upper', eq: 'cable', inc: 2.5 },
+  { id: 'reardelt', name: '리어 델트 플라이', type: 'isolation', body: 'upper', eq: 'machine', inc: 5 },
+  { id: 'bbcurl', name: '바벨 컬', type: 'isolation', body: 'upper', eq: 'barbell', inc: 2.5 },
+  { id: 'dbcurl', name: '덤벨 컬', type: 'isolation', body: 'upper', eq: 'dumbbell', inc: 1 },
+  { id: 'pushdown', name: '트라이셉스 푸시다운', type: 'isolation', body: 'upper', eq: 'cable', inc: 2.5 },
+  { id: 'ohtri', name: '오버헤드 트라이셉스 익스텐션', type: 'isolation', body: 'upper', eq: 'cable', inc: 2.5 },
+  { id: 'cablecrunch', name: '케이블 크런치', type: 'isolation', body: 'upper', eq: 'cable', inc: 5 },
+];
+
+const LIB = Object.fromEntries(LIBRARY.map((e) => [e.id, e]));
+
+const TEMPLATES = {
+  2: [
+    { name: '전신 A', ex: ['squat', 'bench', 'row', 'lateral', 'pushdown'] },
+    { name: '전신 B', ex: ['rdl', 'ohp', 'latpull', 'legcurl', 'dbcurl'] },
+  ],
+  3: [
+    { name: '전신 A', ex: ['squat', 'bench', 'row', 'lateral', 'pushdown'] },
+    { name: '전신 B', ex: ['deadlift', 'ohp', 'latpull', 'legcurl', 'dbcurl'] },
+    { name: '전신 C', ex: ['legpress', 'incdb', 'cablerow', 'facepull', 'calf'] },
+  ],
+  4: [
+    { name: '상체 A', ex: ['bench', 'row', 'ohp', 'latpull', 'pushdown', 'dbcurl'] },
+    { name: '하체 A', ex: ['squat', 'rdl', 'legext', 'legcurl', 'calf'] },
+    { name: '상체 B', ex: ['incdb', 'cablerow', 'dbshoulder', 'pullup', 'lateral', 'bbcurl'] },
+    { name: '하체 B', ex: ['deadlift', 'legpress', 'bss', 'legcurl', 'cablecrunch'] },
+  ],
+  5: [
+    { name: '밀기', ex: ['bench', 'ohp', 'incdb', 'lateral', 'pushdown'] },
+    { name: '당기기', ex: ['deadlift', 'latpull', 'cablerow', 'facepull', 'bbcurl'] },
+    { name: '하체', ex: ['squat', 'rdl', 'legext', 'legcurl', 'calf'] },
+    { name: '상체', ex: ['incdb', 'row', 'dbshoulder', 'fly', 'dbcurl', 'ohtri'] },
+    { name: '하체+코어', ex: ['legpress', 'hipthrust', 'bss', 'legcurl', 'cablecrunch'] },
+  ],
+  6: [
+    { name: '밀기 A', ex: ['bench', 'ohp', 'incdb', 'lateral', 'pushdown'] },
+    { name: '당기기 A', ex: ['deadlift', 'latpull', 'cablerow', 'facepull', 'bbcurl'] },
+    { name: '하체 A', ex: ['squat', 'rdl', 'legext', 'legcurl', 'calf'] },
+    { name: '밀기 B', ex: ['incdb', 'dbshoulder', 'chestpress', 'fly', 'ohtri'] },
+    { name: '당기기 B', ex: ['row', 'pullup', 'dbrow', 'reardelt', 'dbcurl'] },
+    { name: '하체 B', ex: ['legpress', 'hipthrust', 'bss', 'legcurl', 'cablecrunch'] },
+  ],
+};
+
+export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+export function roundTo(w, step) {
+  if (!step) return Math.round(w * 10) / 10;
+  return Math.round(Math.round(w / step) * step * 100) / 100;
+}
+
+// 목표·수준에 맞는 기본 처방
+export function prescription(goal, level, type) {
+  const g = GOALS[goal] || GOALS.hypertrophy;
+  const l = LEVELS[level] || LEVELS.intermediate;
+  const p = { ...(g[type] || g.compound) };
+  p.sets = Math.max(2, p.sets + l.setDelta);
+  p.rpe = Math.min(10, Math.max(6, p.rpe + l.rpeDelta));
+  return p;
+}
+
+export function makeExercise(libOrCustom, profile, overrides = {}) {
+  const base = typeof libOrCustom === 'string' ? LIB[libOrCustom] : libOrCustom;
+  const type = base.type === 'isolation' ? 'isolation' : 'compound';
+  const p = prescription(profile.goal, profile.level, type);
+  const eq = base.eq || 'machine';
+  return {
+    id: uid(),
+    libId: base.id || null,
+    name: base.name,
+    type, eq,
+    sets: p.sets, repMin: p.repMin, repMax: p.repMax, rpe: p.rpe, rest: p.rest,
+    inc: base.inc || STEP[eq] || 2.5,
+    weight: null, // 처음엔 비워 두고 첫 운동에서 맞춤
+    failStreak: 0,
+    ...overrides,
+  };
+}
+
+export function templateProgram(profile) {
+  const n = Math.min(6, Math.max(2, Number(profile.days) || 3));
+  const days = TEMPLATES[n].map((d) => ({
+    id: uid(), name: d.name, exercises: d.ex.map((id) => makeExercise(id, profile)),
+  }));
+  return {
+    id: uid(), name: `${GOALS[profile.goal]?.label || ''} 주 ${n}회 ${n <= 3 ? '전신' : n === 4 ? '상하체 분할' : '분할'} 프로그램`,
+    source: 'template', createdAt: new Date().toISOString(), days, notes: '',
+  };
+}
+
+// e1RM: 남은 반복(RIR = 10 - RPE)까지 더한 Epley 추정치
+export function e1rm(w, reps, rpe) {
+  if (!w || !reps) return 0;
+  const rir = rpe ? Math.max(0, 10 - rpe) : 0;
+  return Math.round(w * (1 + (reps + rir) / 30) * 10) / 10;
+}
+
+const median = (arr) => {
+  const s = [...arr].sort((a, b) => a - b);
+  return s.length ? s[Math.floor((s.length - 1) / 2)] : 0;
+};
+
+/**
+ * 한 종목의 오늘 기록을 보고 다음 처방을 정한다.
+ * ex: 프로그램의 종목(sets, repMin, repMax, rpe, inc, weight, failStreak)
+ * sets: [{ w, reps, rpe, done }]
+ * 반환: { action: up|up2|hold|more|down|skip, nextWeight, failStreak, reason }
+ */
+export function decide(ex, sets, opts = {}) {
+  const done = (sets || []).filter((s) => s.done && s.reps > 0);
+  const cur = ex.weight;
+  if (opts.deload) {
+    return { action: 'hold', nextWeight: cur, failStreak: ex.failStreak || 0, reason: '디로드 세션이라 무게는 그대로 두고 회복에 집중했어요.' };
+  }
+  if (!done.length) {
+    return { action: 'skip', nextWeight: cur, failStreak: ex.failStreak || 0, reason: '기록이 없어 처방을 바꾸지 않았어요.' };
+  }
+  const w = median(done.map((s) => Number(s.w) || 0));
+  const rpes = done.filter((s) => s.rpe).map((s) => Number(s.rpe));
+  const rpe = rpes.length ? Math.max(...rpes) : null; // 가장 힘들었던 세트 기준
+  const allSets = done.length >= ex.sets;
+  const allTop = allSets && done.every((s) => s.reps >= ex.repMax);
+  const missed = done.filter((s) => s.reps < ex.repMin).length;
+  const step = ex.inc || 2.5;
+  const target = ex.rpe || 8;
+  const totalReps = done.reduce((a, s) => a + Number(s.reps), 0);
+  const fmt = (n) => `${+n.toFixed(2)}kg`;
+
+  // 1) 모든 세트에서 목표 상한 횟수를 채움 → 증량
+  if (allTop) {
+    if (rpe == null || rpe <= target) {
+      const big = rpe != null && rpe <= target - 2;
+      const next = roundTo(w + step * (big ? 2 : 1), step);
+      return {
+        action: big ? 'up2' : 'up', nextWeight: next, failStreak: 0,
+        reason: big
+          ? `${ex.sets}세트 모두 ${ex.repMax}회를 채웠고 여유도 많았어요(RPE ${rpe}). 두 단계 올려 ${fmt(next)}부터 ${ex.repMin}회 이상을 목표로 하세요.`
+          : `${ex.sets}세트 모두 ${ex.repMax}회를 채웠어요. ${fmt(next)}로 올리고 다시 ${ex.repMin}회부터 쌓아 가세요.`,
+      };
+    }
+    return {
+      action: 'hold', nextWeight: w, failStreak: 0,
+      reason: `횟수는 다 채웠지만 너무 힘들었어요(RPE ${rpe}, 목표 ${target}). 같은 무게로 한 번 더 여유 있게 채운 뒤 올립니다.`,
+    };
+  }
+
+  // 2) 하한 횟수도 못 채운 세트가 절반 이상 → 실패 누적, 2번 연속이면 감량
+  if (missed >= Math.ceil(ex.sets / 2) || (rpe != null && rpe >= 10 && missed > 0)) {
+    const streak = (ex.failStreak || 0) + 1;
+    if (streak >= 2) {
+      const next = Math.max(0, Math.floor((w * 0.9) / step) * step);
+      return {
+        action: 'down', nextWeight: next, failStreak: 0,
+        reason: `두 번 연속 ${ex.repMin}회를 못 채웠어요. 10% 내린 ${fmt(next)}로 자세와 횟수를 다시 쌓으면 금방 넘어섭니다.`,
+      };
+    }
+    return {
+      action: 'hold', nextWeight: w, failStreak: streak,
+      reason: `${ex.repMin}회를 못 채운 세트가 있어요. 컨디션 탓일 수 있으니 같은 무게로 한 번 더 도전하세요. (다음에도 안 되면 감량)`,
+    };
+  }
+
+  // 3) 범위 안 → 같은 무게로 횟수 늘리기
+  const easy = rpe != null && rpe <= target - 2 && done.every((s) => s.reps >= ex.repMin);
+  return {
+    action: 'more', nextWeight: w, failStreak: 0,
+    reason: easy
+      ? `여유가 있었어요(RPE ${rpe}). 같은 무게로 세트마다 2회씩 더 해서 ${ex.repMax}회에 빨리 도달하세요.`
+      : `총 ${totalReps}회. 같은 무게로 세트마다 1회씩 더 늘려 ${ex.sets}세트 × ${ex.repMax}회를 채우면 증량합니다.`,
+  };
+}
+
+// 오늘 세트별 목표 횟수(지난 기록이 있으면 +1회, 없으면 하한)
+export function suggestReps(ex, lastSets) {
+  const out = [];
+  for (let i = 0; i < ex.sets; i++) {
+    const prev = lastSets?.[i];
+    if (prev && prev.done && prev.reps && Number(prev.w) === Number(ex.weight)) {
+      out.push(Math.min(ex.repMax, Math.max(ex.repMin, Number(prev.reps) + 1)));
+    } else out.push(ex.repMin);
+  }
+  return out;
+}
+
+// 디로드: 세트 절반, 목표 RPE 6
+export function deloadPlan(ex) {
+  return { ...ex, sets: Math.max(1, Math.ceil(ex.sets / 2)), rpe: 6 };
+}
+
+export function deloadDue(state, profile) {
+  const every = (LEVELS[profile.level] || LEVELS.intermediate).deloadEvery;
+  const perWeek = Math.max(1, Number(profile.days) || 3);
+  return (state.sessionsSinceDeload || 0) >= every * perWeek;
+}
+
+export function sessionVolume(session) {
+  let v = 0;
+  for (const e of session.entries) for (const s of e.sets) if (s.done) v += (Number(s.w) || 0) * (Number(s.reps) || 0);
+  return Math.round(v);
+}
