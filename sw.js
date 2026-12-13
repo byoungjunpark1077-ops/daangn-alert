@@ -40,6 +40,8 @@ self.addEventListener('fetch', (e) => {
   }
 
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  // 같은 사이트의 다른 앱(하루 플래너)은 그 앱의 서비스 워커가 맡음
+  if (url.pathname.includes('/diary/')) return;
 
   // 화면 이동은 네트워크 우선(최신 버전), 안 되면 캐시
   if (e.request.mode === 'navigate') {
