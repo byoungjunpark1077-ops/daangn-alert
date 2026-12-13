@@ -27,6 +27,21 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # 앱마다 브랜치가 따로 있어서, 한 브랜치만 올리면 다른 앱 폴더가 사이트에서 사라진다.
+      # 다른 claude/* 브랜치에만 있는 최상위 폴더(workout, diary, english …)를 모아서 같이 올린다.
+      - name: 다른 브랜치의 앱 폴더 모으기
+        run: |
+          git fetch -q origin '+refs/heads/claude/*:refs/remotes/origin/claude/*'
+          for b in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin/claude/); do
+            for d in $(git ls-tree -d --name-only "$b"); do
+              case "$d" in .github|icons|samples|vendor) continue;; esac
+              [ -e "$d" ] && continue
+              git archive "$b" "$d" | tar -x
+              echo "$b -> $d"
+            done
+          done
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
