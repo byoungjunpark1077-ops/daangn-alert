@@ -262,3 +262,7 @@ details.more summary { cursor: pointer; color: var(--accent); font-size: 14px; p
 .card.choice.disabled { opacity: .6; }
 .notice.done-all { background: var(--up-soft, var(--accent-soft)); font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 label.checkline.card { display: flex; gap: 8px; align-items: center; }
+.ex-foot { flex-wrap: wrap; }
+.ex-foot.busy { align-items: center; border-top: 1px dashed var(--line); padding-top: 8px; }
+.ex-foot.busy small { flex: 1 0 100%; }
+.preview .btn.tiny[data-act="plan-del"] { margin-top: 4px; }

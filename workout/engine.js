@@ -102,7 +102,7 @@ const LIB = Object.fromEntries(LIBRARY.map((e) => [e.id, e]));
 const M = (name, type, eq, inc, o) => ({ custom: { name, type, eq, inc }, o });
 export const SPLITS = [
   {
-    id: 'my-machine', label: '내 머신 루틴: 하체 / 등 / 가슴 / 어깨', desc: '날마다 부위를 골라서 · 지금 하는 종목과 무게로 시작 · 하체는 근력, 상체는 근비대', days: [
+    id: 'my-machine', label: '내 머신 루틴: 하체 / 등 / 가슴 / 어깨 / 이두 / 삼두', desc: '날마다 부위를 골라서 · 지금 하는 종목과 무게로 시작 · 하체는 근력, 상체는 근비대', days: [
       { name: '하체', goal: 'strength', memo: '근력 향상 + 하체를 잘 쓰기', ex: [
         M('레그 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 80 }),
         M('리버스 브이 스쿼트', 'compound', 'plate', 2.5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 45 }),
@@ -125,6 +125,8 @@ export const SPLITS = [
         M('해머 스트렝스 숄더 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20 }),
         M('벤트 오버 레터럴 레이즈 머신', 'isolation', 'machine', 2.5, { sets: 4, repMin: 10, repMax: 15, rest: 60, weight: 10 }),
       ] },
+      { name: '이두', goal: 'hypertrophy', memo: '', ex: [] },
+      { name: '삼두', goal: 'hypertrophy', memo: '', ex: [] },
     ],
   },
   {
@@ -467,11 +469,11 @@ export function sessionVolume(session) {
 export function regionOf(ex) {
   const n = String(ex.name || '').replace(/\s/g, '');
   if (/(스쿼트|레그|런지|데드|힙|카프|스텝업|어브덕|어덕|글루트|브이스쿼트|핵)/.test(n)) return 'lower';
+  if (/(컬|이두|바이셉)/.test(n)) return 'biceps';
+  if (/(푸시다운|삼두|킥백|프렌치|스컬|트라이셉|라잉익스텐션|오버헤드익스텐션)/.test(n)) return 'triceps';
   if (/(숄더|어깨|밀리터리|오버헤드|레터럴|델트)/.test(n)) return 'shoulder';
   if (/(벤치|체스트|가슴|플라이|펙|딥스|푸시업)/.test(n)) return 'chest';
   if (/(로우|풀다운|풀업|친업|랫|풀오버)/.test(n)) return 'back';
-  if (/(컬|이두)/.test(n)) return 'biceps';
-  if (/(푸시다운|삼두|킥백|프렌치|스컬)/.test(n)) return 'triceps';
   return 'other';
 }
 

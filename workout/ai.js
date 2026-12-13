@@ -396,3 +396,26 @@ ${JSON.stringify(pool)}
 - targetReps는 정확한 숫자, restSec는 종목에 맞게.`;
   return ask({ apiKey, schema: RECOMMEND_SCHEMA(parts.map((p) => p.name)), prompt, effort: 'medium' });
 }
+
+/* ----- 머신을 누가 쓰고 있을 때: 같은 근육을 쓰는 다른 종목 2~3개 ----- */
+export async function suggestSwap({ apiKey, profile, part, current, today, pool, feeling }) {
+  const base = RECOMMEND_SCHEMA([part.name]).properties.exercises.items;
+  const schema = {
+    type: 'object', additionalProperties: false, required: ['options'],
+    properties: { options: { type: 'array', description: '추천 순서대로 2~3개', items: base } },
+  };
+  const prompt = `${profileText(profile)}
+
+지금 운동 중인데 '${current.name}'(${current.equipment}, 오늘 처방 ${current.weight ?? '?'}kg × ${current.reps}회 × ${current.sets}세트, 부위 ${part.name}·${part.goal}) 기구를 다른 사람이 쓰고 있어요.
+오늘 이미 하거나 할 종목(이건 빼고): ${today.join(', ')}
+오늘 컨디션: ${feeling || '말하지 않음'}
+
+이 사람이 해 본 종목(id, 지금 무게, 최근 기록):
+${JSON.stringify(pool)}
+
+같은 근육을 비슷하게 쓰는 대신할 종목을 2~3개 추천해 주세요.
+- '다니는 헬스장에 있는 기구·머신' 목록과 해 본 종목 안에서만. 목록에 덤벨·바벨·케틀벨·스미스머신이 있으면 그것도 됩니다.
+- 해 본 종목이면 existingId에 그 id, 기록을 보고 무게·횟수를. 처음이면 existingId는 빈 문자열, 무게는 보수적으로(모르면 0), verdict는 find_weight.
+- 세트·횟수·휴식은 원래 종목 처방과 비슷하게. reason에 왜 대신하기 좋은지 한 문장.`;
+  return ask({ apiKey, schema, prompt, effort: 'low' });
+}
