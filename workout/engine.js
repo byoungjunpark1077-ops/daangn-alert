@@ -36,7 +36,7 @@ export const EQUIPMENT = {
   barbell: { label: '바벨', step: 2.5 },
   dumbbell: { label: '덤벨', step: 2 },
   machine: { label: '머신(핀 꽂는)', step: 5 },
-  plate: { label: '원판 머신(해머 등)', step: 2.5 },
+  plate: { label: '원판 머신 · 한쪽 무게', step: 2.5, perSide: true }, // 무게는 한쪽에 꽂은 원판 기준
   cable: { label: '케이블', step: 2.5 },
   smith: { label: '스미스머신', step: 2.5 },
   bodyweight: { label: '맨몸(+중량)', step: 2.5 },

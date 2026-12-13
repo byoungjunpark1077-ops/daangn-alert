@@ -454,7 +454,7 @@ function viewSession(cur) {
         ${showAiApply ? '<button class="btn tiny" data-act="apply-ai">AI 처방으로 채우기</button>' : ''}
         ${e.plan.weight == null && !ai?.weight ? `<p class="hint">가볍게 몸을 푼 뒤 <b>${e.plan.repMin}~${e.plan.repMax}회를 ${effortTxt(e.plan.rpe)}</b> 할 수 있는 무게를 적어 주세요. 다음부터는 앱이 정해 줘요.</p>` : ''}
         <div class="sets">
-          <div class="set head"><span>세트</span><span>kg</span><span>횟수</span><span></span></div>
+          <div class="set head"><span>세트</span><span>${EQUIPMENT[e.eq]?.perSide ? 'kg (한쪽)' : 'kg'}</span><span>횟수</span><span></span></div>
           ${e.sets.map((s, si) => s.warmup ? `
             <div class="set warm ${s.done ? 'done' : ''}" data-si="${si}">
               <span class="n" title="웜업">W</span>
@@ -675,13 +675,13 @@ function editExercise(di, xi) {
     <label>종목 이름<input name="name" value="${esc(ex.name)}" required></label>
     <div class="row2"><label>기구<select name="eq">${eqOptions(ex.eq)}</select></label>
       <label>종류<select name="type"><option value="compound" ${ex.type === 'compound' ? 'selected' : ''}>다관절</option><option value="isolation" ${ex.type === 'isolation' ? 'selected' : ''}>단관절</option></select></label></div>
-    <label>메모 (시트 높이, 그립, 어떤 기구인지 — AI도 읽어요)<input name="memo" value="${esc(ex.memo || '')}" placeholder="예: 시트 4번 / 한 팔 기준 / 원판 한쪽 무게로 적음"></label>
+    <label>메모 (시트 높이, 그립, 어떤 기구인지 — AI도 읽어요)<input name="memo" value="${esc(ex.memo || '')}" placeholder="예: 시트 4번 / 한 팔 기준"></label>
     ${num('weight', '현재 무게(kg) · 비우면 무게 찾기', ex.weight, 0.5)}
     <div class="row3">${num('sets', '세트', ex.sets)}${num('repMin', '최소 횟수', ex.repMin)}${num('repMax', '최대 횟수', ex.repMax)}</div>
     <label>강도 (세트 끝에 힘을 얼마나 남길지)<select name="rpe">${[...new Set([...RPES, ex.rpe])].sort((a, b) => a - b).map((r) => `<option value="${r}" ${r === ex.rpe ? 'selected' : ''}>${effortTxt(r)}${r === ex.rpe && !RPES.includes(r) ? ' (지금 값)' : ''}</option>`).join('')}</select></label>
     <div class="row2">${num('inc', '증량(kg)', ex.inc, 0.5)}${num('rest', '휴식(초)', ex.rest, 15)}</div>
     <button type="button" class="btn link small" data-reset>${GOALS[goal].label} 기본값으로</button>
-    <p class="muted small">원판 머신은 늘 같은 방식(한쪽 무게 또는 양쪽 합계)으로 적어 주세요. 기구를 바꾸면 무게 기준이 달라지니 무게를 비워서 '무게 찾기'로 다시 시작하는 걸 권해요.</p>
+    <p class="muted small">원판 머신은 한쪽에 꽂은 무게로 적어요(양쪽 합계 아님). 증량 단위도 한쪽 기준이에요. 기구를 바꾸면 무게 기준이 달라지니 무게를 비워서 '무게 찾기'로 다시 시작하는 걸 권해요.</p>
     <div class="btns"><button type="button" class="btn" data-move="-1">▲</button><button type="button" class="btn" data-move="1">▼</button>
       <button type="button" class="btn danger" data-del>삭제</button><span class="grow"></span><button type="button" class="btn" data-close>취소</button><button class="btn primary">저장</button></div></form>`,
   (m, close) => {
