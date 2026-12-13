@@ -266,3 +266,12 @@ label.checkline.card { display: flex; gap: 8px; align-items: center; }
 .ex-foot.busy { align-items: center; border-top: 1px dashed var(--line); padding-top: 8px; }
 .ex-foot.busy small { flex: 1 0 100%; }
 .preview .btn.tiny[data-act="plan-del"] { margin-top: 4px; }
+
+/* 운동 메모 */
+.note-line { display: flex; gap: 6px; align-items: flex-start; font-size: 13.5px; padding: 6px 8px; margin-top: 6px; background: var(--card2, rgba(127,127,127,.08)); border-radius: 8px; }
+.note-line b { white-space: nowrap; }
+.note-line .x { margin-left: auto; border: 0; background: none; color: var(--ink2); font-size: 13px; padding: 0 2px; cursor: pointer; }
+.memo-box .note-line { background: transparent; padding: 4px 0; margin-top: 2px; }
+.memo-after { display: block; margin: 12px 0; font-size: 14px; }
+.memo-after textarea { margin-top: 6px; }
+.log-notes { margin: 6px 0; }

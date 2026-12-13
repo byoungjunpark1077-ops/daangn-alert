@@ -75,6 +75,30 @@ function historyFor(exId) {
   }
   return out;
 }
+/* ----- 운동 메모: 운동 중·후에 적고, AI가 다음 운동 때 읽음 ----- */
+const noteAgo = (t) => { const d = Math.round((Date.now() - new Date(t)) / 86400000); return d <= 0 ? '오늘' : d === 1 ? '어제' : `${d}일 전`; };
+function allNotes({ withCurrent = false } = {}) {
+  const list = withCurrent && S.state.current ? [S.state.current, ...S.sessions] : S.sessions;
+  const out = [];
+  // 나이는 그 운동을 한 날 기준 (지난 기록에 나중에 단 메모도)
+  for (const s of list) for (const n of s.notes || []) out.push({ ...n, at: s.finishedAt || s.date || n.t, day: s.dayName, dayIds: s.dayIds || [s.dayId] });
+  return out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.t < b.t ? 1 : -1));
+}
+// AI에 보낼 최근 메모 (60일 안, 최대 15개)
+function notesForAi(opts) {
+  return allNotes(opts).filter((n) => Date.now() - new Date(n.at) < 60 * 86400000).slice(0, 15)
+    .map((n) => `${noteAgo(n.at)} ${n.day}${n.exName ? ` · ${n.exName}` : ''}: ${n.text}`);
+}
+function noteModal(title, sub, onSave) {
+  modal(`<h2>📝 ${esc(title)}</h2><p class="muted small">${esc(sub)}</p>
+    <textarea id="note-text" rows="4" placeholder="예: 왼쪽 어깨가 좀 찝혔음 / 시트 4번이 편함 / 마지막 세트 너무 쉬웠음, 다음엔 올려도 될 듯"></textarea>
+    <div class="btns"><button class="btn" data-close>취소</button><button class="btn primary" id="note-save">저장</button></div>`, (m, close) => {
+    const ta = m.querySelector('#note-text'); ta.focus();
+    m.querySelector('#note-save').onclick = () => { const text = ta.value.trim(); if (!text) return close(); onSave(text); close(); toast('메모를 저장했어요. 다음 운동 때 AI가 참고해요'); };
+  });
+}
+const noteLines = (notes, del) => notes.map((n) => `<div class="note-line">📝 ${n.exName && del !== 'ex' ? `<b>${esc(n.exName)}</b> ` : ''}${esc(n.text)}${del ? `<button class="x" data-act="note-del" data-nid="${n.id}" aria-label="메모 삭제">✕</button>` : ''}</div>`).join('');
+
 /* ----- 다른 앱에 적어 둔 지난 기록 가져오기 (my-history.js) ----- */
 const normName = (n) => String(n || '').replace(/\(.*?\)/g, '').replace(/[\s+·/]/g, '').toLowerCase();
 const coreName = (n) => normName(n).replace(/^해머스트렝스|^해머/, '');
@@ -421,6 +445,8 @@ function viewPlan(f) {
   const p = f.plan;
   return `${head}
     ${p.note ? `<div class="notice ai">✨ ${esc(p.note)}</div>` : ''}
+    ${(() => { const ns = allNotes().filter((n) => n.dayIds.some((id) => f.parts.includes(id))).slice(0, 3);
+      return ns.length ? `<div class="notice memo-box"><b>지난 메모</b>${ns.map((n) => `<div class="note-line">📝 <small class="muted">${noteAgo(n.at)}</small> ${n.exName ? `<b>${esc(n.exName)}</b> ` : ''}${esc(n.text)}</div>`).join('')}</div>` : ''; })()}
     <section class="card">${p.items.map((it, i) => {
       const ex = it.exId ? findEx(it.exId) : null;
       const last = ex ? historyFor(ex.id)[0] : null;
@@ -453,7 +479,7 @@ const snapFor = (ex, eq, w, inc) => (w > 0 ? (snapWeight({ eq, ...(ex || {}) }, 
 async function aiLastPlan(p, f, deload) {
   const label = f.parts.map((id) => { const d = findDay(id); return `${d.name}(${GOALS[dayGoal(d, S.profile)].label}${d.memo ? `, ${d.memo}` : ''})`; }).join(' + ');
   const entries = p.items.map((it) => { const ex = findEx(it.exId); return { ex: { ...ex, _part: findDay(it.dayId)?.name, _goal: it.goal }, history: historyFor(ex.id), engine: { weight: ex.weight, label: (V[it.key] || V.hold).label } }; });
-  const out = await planToday({ apiKey: S.apiKey, profile: S.profile, day: { label, name: label }, entries, feeling: S.state.feeling, deload });
+  const out = await planToday({ apiKey: S.apiKey, profile: S.profile, day: { label, name: label }, entries, feeling: S.state.feeling, deload, notes: notesForAi() });
   for (const r of out.exercises) {
     const it = p.items.find((x) => x.exId === r.exerciseId); if (!it) continue;
     const ex = findEx(it.exId);
@@ -476,7 +502,7 @@ async function aiNewPlan(f, deload) {
     weight: ex.weight, stack: stackTxt(ex) || undefined,
     recent: historyFor(ex.id).slice(0, 2).map((h) => `${Math.round((today - new Date(h.date)) / 86400000)}일 전: ${setsTxt(h.sets)}`),
   }));
-  const out = await recommendSession({ apiKey: S.apiKey, profile: S.profile, parts, pool, feeling: S.state.feeling, request: f.request, deload });
+  const out = await recommendSession({ apiKey: S.apiKey, profile: S.profile, parts, pool, feeling: S.state.feeling, request: f.request, deload, notes: notesForAi() });
   const items = out.exercises.map((r) => {
     const part = parts.find((x) => x.name === r.part) || parts[0];
     const ex = findEx(r.existingId) || allExercises().find((x) => normName(x.name) === normName(r.name)) || null;
@@ -605,7 +631,7 @@ function swapExercise(ei) {
   const work = workOf(e);
   suggestSwap({ apiKey: S.apiKey, profile: S.profile, part: { name: day?.name || '', goal: GOALS[e.goal]?.label || '' },
     current: { name: e.name, equipment: eqLabel(e.eq), weight: work[0]?.w, reps: work[0]?.reps, sets: work.length },
-    today: cur.entries.map((x) => x.name), pool, feeling: cur.feeling }).then((out) => {
+    today: cur.entries.map((x) => x.name), pool, feeling: cur.feeling, notes: notesForAi({ withCurrent: true }) }).then((out) => {
     aiItems = out.options.map((r) => {
       const ex = findEx(r.existingId) || allExercises().find((x) => normName(x.name) === normName(r.name)) || null;
       const eq = ex?.eq || (EQUIPMENT[r.equipment] ? r.equipment : 'machine');
@@ -659,7 +685,7 @@ async function askAiToday() {
   cur.ai = 'loading'; cur.aiError = ''; persist(); render();
   try {
     const entries = day.exercises.map((ex) => ({ ex, history: historyFor(ex.id), engine: { weight: ex.weight, label: (V[engineVerdict(ex).key] || V.hold).label } }));
-    const out = await planToday({ apiKey: S.apiKey, profile: S.profile, day, entries, feeling: cur.feeling, deload: cur.deload });
+    const out = await planToday({ apiKey: S.apiKey, profile: S.profile, day, entries, feeling: cur.feeling, deload: cur.deload, notes: notesForAi({ withCurrent: true }) });
     if (S.state.current?.id !== cur.id) return; // 그 사이 운동이 끝났으면 무시
     const c = S.state.current;
     for (const r of out.exercises) {
@@ -733,6 +759,7 @@ function viewSession(cur) {
         ${e.memo ? `<small class="memo">${esc(e.memo)}</small>` : ''}
         <small class="muted">휴식 ${restTxt(e.plan.rest)}</small>
         ${last ? `<small class="last">지난번(${daysAgo(last.date)}) ${esc(setsTxt(last.sets))}</small>` : ''}
+        ${(() => { const ln = allNotes().find((n) => n.exId === e.exId); return ln ? `<small class="last">📝 지난 메모(${noteAgo(ln.at)}): ${esc(ln.text)}</small>` : ''; })()}
         ${ai ? verdictBlock(ai.key, ai.weight, ai.reps, ai.reason, '✨ AI', ai.sets)
           : verdictBlock(cur.deload ? 'hold' : en.key, en.weight, work[0]?.reps || null, cur.deload ? '디로드라 같은 무게로 가볍게.' : en.reason, '', work.length)}
         ${ai && (ai.key !== en.key || ai.weight !== en.weight) ? `<small class="muted engine-note">규칙 엔진: ${V[en.key]?.label || ''} ${en.weight == null ? '' : kg(en.weight)}</small>` : ''}
@@ -756,9 +783,14 @@ function viewSession(cur) {
             </div>`).join('')}
         </div>
         ${e.sets.some((s) => s.warmup) ? '<small class="muted warm-note">W = 웜업 세트 · 가볍게 몸 풀기, 증량 판단에는 안 들어가요</small>' : ''}
-        <div class="ex-foot"><button class="btn tiny" data-act="add-set">+ 세트</button>${e.sets.some((s) => s.warmup) ? '' : '<button class="btn tiny" data-act="add-warm">+ 웜업</button>'}<button class="btn tiny" data-act="rest" data-sec="${e.plan.rest}">⏱ 휴식 ${restTxt(e.plan.rest)}</button></div>
+        <div class="ex-foot"><button class="btn tiny" data-act="add-set">+ 세트</button>${e.sets.some((s) => s.warmup) ? '' : '<button class="btn tiny" data-act="add-warm">+ 웜업</button>'}<button class="btn tiny" data-act="rest" data-sec="${e.plan.rest}">⏱ 휴식 ${restTxt(e.plan.rest)}</button><button class="btn tiny" data-act="note-ex">📝 메모</button></div>
+        ${noteLines((cur.notes || []).filter((n) => n.exId === e.exId), 'ex')}
         ${e.sets.some((s) => s.done && !s.warmup) ? '' : `<div class="ex-foot busy"><small class="muted">머신을 누가 쓰고 있으면</small><button class="btn tiny" data-act="later">⤵ 나중에 하기</button><button class="btn tiny" data-act="swap">🔄 다른 걸로 바꾸기</button></div>`}
       </section>`; }).join('')}
+    <section class="card"><h3>📝 오늘 메모</h3>
+      <p class="muted small">컨디션, 아픈 곳, 기구 세팅, 다음에 바꾸고 싶은 것… 적어 두면 다음 운동 때 AI 트레이너가 읽고 프로그램에 반영해요.</p>
+      ${noteLines((cur.notes || []).filter((n) => !n.exId), true)}
+      <button class="btn" data-act="note-day">+ 메모 쓰기</button></section>
     <button class="btn primary big" data-act="finish">운동 끝내기</button>
     <button class="btn link danger" data-act="cancel-session">이번 운동 취소</button>`;
 }
@@ -795,13 +827,19 @@ function finishSession() {
 function showSummary(sess) {
   modal(`<h2>수고했어요! 💪</h2>
     <p class="muted">${esc(sess.dayName)} · 볼륨 ${sessionVolume(sess).toLocaleString()}kg<br>다음 ${esc(sess.dayName)} 운동 처방이 정해졌어요.</p>
+    <label class="memo-after">📝 오늘 운동 메모 (다음 운동 때 AI가 읽어요)<textarea id="sum-note" rows="3" placeholder="예: 전체적으로 쉬웠음 / 무릎이 살짝 불편 / 랫풀다운 그립 넓게가 더 좋았음"></textarea></label>
     <div class="decisions">${sess.entries.filter((e) => e.decision).map((e) => {
       const v = V[e.decision.action] || V.hold;
       return `<div class="verdict ${v.cls}"><div class="v-head"><span class="badge">${v.icon} ${v.label}</span><b>${esc(e.name)}</b>
         <span class="next">다음 ${kg(e.decision.nextWeight)}</span></div><p>${esc(e.decision.reason)}</p></div>`;
     }).join('')}</div>
     <div class="btns"><button class="btn" data-close>닫기</button>${S.apiKey ? '<button class="btn primary" data-go-coach>AI 트레이너 전체 검토</button>' : ''}</div>`,
-  (m, close) => { m.querySelector('[data-go-coach]')?.addEventListener('click', () => { close(); S.tab = 'coach'; render(); runReview(''); }); });
+  (m, close) => {
+    // 닫을 때 적어 둔 메모를 저장
+    const saveNote = () => { const text = m.querySelector('#sum-note')?.value.trim(); if (!text) return; (sess.notes ||= []).push({ id: uid(), t: new Date().toISOString(), text }); persist(); m.querySelector('#sum-note').value = ''; toast('메모를 저장했어요. 다음 운동 때 AI가 참고해요'); };
+    m.parentElement.addEventListener('click', (ev) => { if (ev.target === m.parentElement || ev.target.closest('[data-close],[data-go-coach]')) saveNote(); }, true);
+    m.querySelector('[data-go-coach]')?.addEventListener('click', () => { close(); S.tab = 'coach'; render(); runReview(''); });
+  });
 }
 
 /* ----- 휴식 타이머 ----- */
@@ -1123,6 +1161,8 @@ function viewHistory() {
         ${s.feeling ? `<p class="muted small">컨디션: ${esc(s.feeling)}</p>` : ''}
         ${s.entries.map((e) => `<div class="log-ex"><b>${esc(e.name)}</b> <span>${esc(setsTxt(e.sets)) || '건너뜀'}</span>
           ${e.decision ? `<small>${(V[e.decision.action] || V.hold).icon} ${(V[e.decision.action] || V.hold).label} → ${kg(e.decision.nextWeight)}</small>` : ''}</div>`).join('')}
+        ${s.notes?.length ? `<div class="log-notes">${s.notes.map((n) => `<div class="note-line">📝 ${n.exName ? `<b>${esc(n.exName)}</b> ` : ''}${esc(n.text)}<button class="x" data-act="note-del" data-sid="${i}" data-nid="${n.id}" aria-label="메모 삭제">✕</button></div>`).join('')}</div>` : ''}
+        <button class="btn tiny" data-act="note-past" data-i="${i}">📝 메모 추가</button>
         <button class="btn tiny danger" data-act="del-session" data-i="${i}">이 기록 삭제</button>
       </details>`).join('')}`;
 }
@@ -1193,7 +1233,7 @@ async function runReview(question) {
   if (!S.sessions.length) return toast('먼저 운동을 한 번 기록해 주세요');
   S.busy = 'review'; render();
   try {
-    const out = await reviewTraining({ apiKey: S.apiKey, profile: S.profile, program: S.program, sessions: S.sessions, question });
+    const out = await reviewTraining({ apiKey: S.apiKey, profile: S.profile, program: S.program, sessions: S.sessions, question, notes: notesForAi() });
     S.state.lastReview = { ...out, at: new Date().toISOString() }; persist();
   } catch (err) { toast(err.message); }
   S.busy = null; render();
@@ -1228,7 +1268,7 @@ function viewSettings() {
       <p class="muted small">기록은 이 기기에만 있어요. 폰을 바꾸기 전에 파일로 저장해 두세요.</p>
       <div class="btns"><button class="btn" data-act="export">백업 파일 저장</button><label class="btn">불러오기<input type="file" id="import" accept="application/json,.json" hidden></label></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v15 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v16 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1293,6 +1333,15 @@ app.addEventListener('click', (e) => {
     case 'plan-add': addToPlan(); break;
     case 'later': { const cur = S.state.current; const ei = Number(exEl.dataset.ei); const [e] = cur.entries.splice(ei, 1); cur.entries.push(e); persist(); render(); toast(`${e.name}은(는) 맨 뒤로 옮겼어요`); break; }
     case 'swap': swapExercise(Number(exEl.dataset.ei)); break;
+    case 'note-ex': { const cur = S.state.current; const e = cur.entries[Number(exEl.dataset.ei)];
+      noteModal(`${e.name} 메모`, '이 종목에 대한 메모예요. 다음에 이 종목을 할 때 AI가 읽어요.', (text) => { (cur.notes ||= []).push({ id: uid(), t: new Date().toISOString(), exId: e.exId, exName: e.name, text }); persist(); render(); }); break; }
+    case 'note-day': { const cur = S.state.current;
+      noteModal('오늘 메모', '운동 전체에 대한 메모예요. 다음 운동 때 AI가 읽어요.', (text) => { (cur.notes ||= []).push({ id: uid(), t: new Date().toISOString(), text }); persist(); render(); }); break; }
+    case 'note-past': { const s = S.sessions[Number(t.dataset.i)];
+      noteModal(`${dateTxt(s.date)} ${s.dayName} 메모`, '이 운동에 대한 메모예요. 다음 운동 때 AI가 읽어요.', (text) => { (s.notes ||= []).push({ id: uid(), t: new Date().toISOString(), text }); persist(); render(); }); break; }
+    case 'note-del': { if (!confirm('이 메모를 지울까요?')) break;
+      const s = t.dataset.sid != null ? S.sessions[Number(t.dataset.sid)] : S.state.current;
+      if (s?.notes) s.notes = s.notes.filter((n) => n.id !== t.dataset.nid); persist(); render(); break; }
     case 'flow-go': { const f = flow(); f.saveDefault = !!$('#flow-save')?.checked; startFromPlan(); break; }
     case 'feel': S.state.feeling = S.state.feeling === t.dataset.v ? '' : t.dataset.v; persist(); render(); break;
     case 'start': unlockAudio(); startSession(); break;

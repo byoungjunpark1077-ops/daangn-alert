@@ -176,6 +176,9 @@ const ladderTxt = (e) => {
 };
 const exInfo = (e) => `${e.name} [${EQUIPMENT[e.eq]?.label || e.eq}${stackTxt(e) ? `, ${stackTxt(e)}${ladderTxt(e)}` : ''}${e.memo ? `, 메모: ${e.memo}` : ''}]`;
 const dayInfo = (d, profile) => `${d.name} (목표: ${GOALS[dayGoal(d, profile)].label}${d.memo ? `, ${d.memo}` : ''})`;
+// 사용자가 운동 중·후에 남긴 메모 (최신순 문자열 배열)
+const notesText = (notes) => (notes?.length ? `\n\n사용자가 운동하면서 남긴 메모(최신순, 가장 중요하게 참고):\n${notes.map((n) => `- ${n}`).join('\n')}
+메모 반영 방법: 아픈 곳·불편한 곳이 있으면 그 부위·그 종목은 무게를 낮추거나 다른 종목으로 바꾸세요. '너무 쉬웠다/무거웠다', '다음엔 올려 보자' 같은 말은 무게·횟수에 반영하세요. 기구 세팅(시트 높이 등)이나 선호도 따르세요. 메모 때문에 처방을 바꿨으면 reason이나 note에 짧게 그렇다고 쓰세요.` : '');
 
 export async function generateProgram({ apiKey, profile, request, program }) {
   const keep = program?.days?.length
@@ -196,7 +199,7 @@ ${keep}${request ? `\n추가 요청: ${request}\n` : ''}
   return ask({ apiKey, schema: PROGRAM_SCHEMA, prompt, effort: 'high' });
 }
 
-export async function reviewTraining({ apiKey, profile, program, sessions, question }) {
+export async function reviewTraining({ apiKey, profile, program, sessions, question, notes }) {
   const prog = program.days.map((d) => ({
     day: d.name, goal: GOALS[dayGoal(d, profile)].label, memo: d.memo || undefined,
     exercises: d.exercises.map((e) => ({
@@ -223,7 +226,7 @@ ${JSON.stringify(hist)}
 세트 기록의 (쉬움/적당/힘듦)은 사용자가 고른 느낌입니다. 쉬움 = 몇 개든 더 가능(RPE 5 정도), 적당 = 쉬지 않고 한 번에 끝냄(RPE 7~10), 힘듦 = 중간에 쉬었다가 채움(그 횟수는 실패).
 앱 엔진 규칙: 모든 세트에서 repMax를 쉬움·적당으로 채우면 증량, 범위 중간 이상을 모두 쉬움으로 하면 바로 증량, 절반 이상 세트가 힘듦(또는 repMin 미달)인 게 2회 연속이면 10% 감량.
 이 기록을 검토해서, 엔진 판단에 더해 바꾸면 좋은 처방(무게·세트·횟수 범위·RPE·증량 단위·휴식)이 있으면 adjustments에 넣어 주세요.
-exerciseId는 위 JSON의 id를 그대로 쓰세요.${question ? `\n\n사용자 질문: ${question}` : ''}`;
+exerciseId는 위 JSON의 id를 그대로 쓰세요.${notesText(notes)}${question ? `\n\n사용자 질문: ${question}` : ''}`;
   return ask({ apiKey, schema: REVIEW_SCHEMA, prompt, effort: 'medium' });
 }
 
@@ -231,7 +234,7 @@ exerciseId는 위 JSON의 id를 그대로 쓰세요.${question ? `\n\n사용자 
  * 운동 시작 때: 오늘 고른 운동일의 종목마다 지난 기록을 보고 증량/유지를 판단
  * entries: [{ ex(프로그램 종목), history: [{date, sets:[{w,reps,rpe,done}], action}], engine: {weight, label, reason} }]
  */
-export async function planToday({ apiKey, profile, day, entries, feeling, deload }) {
+export async function planToday({ apiKey, profile, day, entries, feeling, deload, notes }) {
   const today = new Date();
   const data = entries.map(({ ex, history, engine }) => ({
     id: ex.id, exercise: exInfo(ex), type: ex.type === 'isolation' ? '단관절' : '다관절',
@@ -266,7 +269,7 @@ history가 없고 weight가 'AI 추정'인 종목은 그 추정 무게로 시작
 8. 머신은 한 단계 올릴 때 무게 차이가 비율로 큰 경우가 많습니다(예: 20kg에서 25kg). 그럴 땐 증량하면서 목표 횟수를 범위 하한 쪽으로 낮춰 주세요.
 11. 부위를 여러 개 같이 하는 날은 1회 운동 시간(약 ${profile.minutes || 60}분) 안에 끝나도록 종목별 세트 수를 줄이세요(최소 2세트). 세트 사이 휴식도 시간 계산에 넣으세요.
 10. order: 오늘 할 순서를 정하세요. 운동일 목표, 큰 근육·다관절 먼저, 같은 근육을 쓰는 종목 배치, 오늘 컨디션을 고려해 자유롭게 바꿔도 됩니다. 모든 exerciseId를 한 번씩 넣으세요.
-9. 웜업 세트는 앱이 작업 무게에 맞춰 자동으로 넣습니다. weightKg·sets·targetReps는 작업 세트만 정하세요. history도 작업 세트만 보여 줍니다.`;
+9. 웜업 세트는 앱이 작업 무게에 맞춰 자동으로 넣습니다. weightKg·sets·targetReps는 작업 세트만 정하세요. history도 작업 세트만 보여 줍니다.${notesText(notes)}`;
   return ask({ apiKey, schema: TODAY_SCHEMA, prompt, effort: 'low' });
 }
 
@@ -377,7 +380,7 @@ const RECOMMEND_SCHEMA = (partNames) => ({
   },
 });
 
-export async function recommendSession({ apiKey, profile, parts, pool, feeling, request, deload }) {
+export async function recommendSession({ apiKey, profile, parts, pool, feeling, request, deload, notes }) {
   const prompt = `${profileText(profile)}
 
 오늘 할 부위: ${parts.map((p) => `${p.name}(목표: ${p.goal}${p.memo ? `, ${p.memo}` : ''})`).join(', ')}
@@ -393,12 +396,12 @@ ${JSON.stringify(pool)}
 - 해 본 종목이면 existingId에 그 id를 넣고, 기록과 느낌을 보고 무게·횟수를 정하세요(적당으로 다 채웠으면 횟수 +1 또는 증량, 힘듦이 많았으면 유지·감량).
 - 처음 하는 종목은 existingId를 빈 문자열로, weightKg는 체중·비슷한 종목 기록으로 보수적으로 추정(모르면 0), verdict는 find_weight.
 - 배열 순서가 오늘 할 순서입니다. 같은 근육을 연달아 지치게 하지 않게, 큰 근육·다관절 먼저.
-- targetReps는 정확한 숫자, restSec는 종목에 맞게.`;
+- targetReps는 정확한 숫자, restSec는 종목에 맞게.${notesText(notes)}`;
   return ask({ apiKey, schema: RECOMMEND_SCHEMA(parts.map((p) => p.name)), prompt, effort: 'medium' });
 }
 
 /* ----- 머신을 누가 쓰고 있을 때: 같은 근육을 쓰는 다른 종목 2~3개 ----- */
-export async function suggestSwap({ apiKey, profile, part, current, today, pool, feeling }) {
+export async function suggestSwap({ apiKey, profile, part, current, today, pool, feeling, notes }) {
   const base = RECOMMEND_SCHEMA([part.name]).properties.exercises.items;
   const schema = {
     type: 'object', additionalProperties: false, required: ['options'],
@@ -416,6 +419,6 @@ ${JSON.stringify(pool)}
 같은 근육을 비슷하게 쓰는 대신할 종목을 2~3개 추천해 주세요.
 - '다니는 헬스장에 있는 기구·머신' 목록과 해 본 종목 안에서만. 목록에 덤벨·바벨·케틀벨·스미스머신이 있으면 그것도 됩니다.
 - 해 본 종목이면 existingId에 그 id, 기록을 보고 무게·횟수를. 처음이면 existingId는 빈 문자열, 무게는 보수적으로(모르면 0), verdict는 find_weight.
-- 세트·횟수·휴식은 원래 종목 처방과 비슷하게. reason에 왜 대신하기 좋은지 한 문장.`;
+- 세트·횟수·휴식은 원래 종목 처방과 비슷하게. reason에 왜 대신하기 좋은지 한 문장.${notesText(notes)}`;
   return ask({ apiKey, schema, prompt, effort: 'low' });
 }
