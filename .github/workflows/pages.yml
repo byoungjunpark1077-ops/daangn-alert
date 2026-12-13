@@ -1,4 +1,9 @@
-name: 보면대 배포 (GitHub Pages)
+name: 사이트 배포 (GitHub Pages, 모든 앱 모아서)
+
+# 이 저장소는 앱마다 브랜치가 따로 있다 (보면대, 가계부, 운동, 다이어리, 영어 …).
+# 어느 브랜치에서 배포하든 사이트 전체가 바뀌므로, 모든 claude/* 브랜치에서
+# 최상위 파일·폴더마다 가장 최근에 바뀐 브랜치의 것을 골라 모아서 올린다.
+# → 한 앱을 올려도 다른 앱이 사라지지 않는다. 이 파일은 모든 브랜치에 똑같이 둔다.
 
 on:
   push:
@@ -12,7 +17,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -22,9 +27,27 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 모든 브랜치의 앱 모으기
+        run: |
+          git fetch -q origin '+refs/heads/claude/*:refs/remotes/origin/claude/*' '+refs/heads/main:refs/remotes/origin/main' || true
+          mkdir -p _site
+          declare -A best bestt
+          for b in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin/claude/ refs/remotes/origin/main); do
+            for p in $(git ls-tree --name-only "$b"); do
+              case "$p" in .github|.gitignore|README.md|CLAUDE.md|_site) continue;; esac
+              t=$(git log -1 --format=%ct "$b" -- "$p")
+              if [ -z "${bestt[$p]}" ] || [ "$t" -gt "${bestt[$p]}" ]; then best[$p]=$b; bestt[$p]=$t; fi
+            done
+          done
+          for p in "${!best[@]}"; do
+            git archive "${best[$p]}" "$p" | tar -x -C _site
+            echo "$p <- ${best[$p]}"
+          done | sort
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
