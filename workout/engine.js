@@ -35,6 +35,7 @@ export const LEVELS = {
 export const EQUIPMENT = {
   barbell: { label: '바벨', step: 2.5 },
   dumbbell: { label: '덤벨', step: 2 },
+  kettlebell: { label: '케틀벨', step: 4 },
   machine: { label: '머신(핀 꽂는)', step: 5 }, // 핀 한 칸 무게·추가판은 종목마다 stack/addOn으로
   plate: { label: '원판 머신 · 한쪽 무게', step: 2.5, perSide: true }, // 무게는 한쪽에 꽂은 원판 기준
   cable: { label: '케이블', step: 2.5 },
@@ -169,13 +170,13 @@ const TEMPLATES = {
 
 // 세트 느낌: 사용자는 쉬움/적당/힘듦만 고르고, 계산은 종목의 목표 강도(RPE)에 맞춰 숫자로 바꿔서 함
 export const FEEL = {
-  light: { label: '쉬움', hint: '3회 이상 더 할 수 있었어요' },
-  ok: { label: '적당', hint: '목표만큼 힘들었어요 (한두 번 더 가능)' },
-  heavy: { label: '힘듦', hint: '겨우 했거나 더는 못 했어요' },
+  light: { label: '쉬움', hint: '정말 쉬워서 몇 개든 더 할 수 있었어요' },
+  ok: { label: '적당', hint: '쉽진 않았지만 쉬지 않고 한 번에 끝냈어요' },
+  heavy: { label: '힘듦', hint: '한 번에 못 끝내고 중간에 쉬었다가 채웠어요' },
 };
 export function feelToRpe(feel, target = 8) {
-  if (feel === 'light') return Math.max(5, target - 2);
-  if (feel === 'heavy') return Math.min(10, target + 1.5);
+  if (feel === 'light') return Math.max(5, target - 3); // 몇 개든 더 가능
+  if (feel === 'heavy') return 10; // 중간에 쉬었다 채움 = 연속으로는 실패
   if (feel === 'ok') return target;
   return null;
 }
@@ -248,6 +249,7 @@ export function guessExercise(name) {
   let eq = 'machine';
   if (/MTS|셀렉|핀머신/i.test(n)) eq = 'machine';
   else if (/덤벨/.test(n)) eq = 'dumbbell';
+  else if (/케틀벨/.test(n)) eq = 'kettlebell';
   else if (/바벨|데드리프트|백스쿼트|프론트스쿼트/.test(n)) eq = 'barbell';
   else if (/스미스/.test(n)) eq = 'smith';
   else if (/케이블|푸시다운|페이스풀|풀다운/.test(n) && !/해머|머신|원암/.test(n)) eq = 'cable';
@@ -358,12 +360,28 @@ function decideCore(ex, sets, opts = {}) {
   const rpe = rpes.length ? Math.max(...rpes) : null; // 가장 힘들었던 세트 기준
   const allSets = done.length >= ex.sets;
   const allTop = allSets && done.every((s) => s.reps >= ex.repMax);
-  const missed = done.filter((s) => s.reps < ex.repMin).length;
+  const missed = done.filter((s) => s.reps < ex.repMin || feelOf(s) === 'heavy').length;
   const target = ex.rpe || 8;
   const totalReps = done.reduce((a, s) => a + Number(s.reps), 0);
   const fmt = (n) => `${+n.toFixed(2)}kg`;
 
-  // 1) 모든 세트에서 목표 상한 횟수를 채움 → 증량
+  // 1) 힘듦(중간에 쉬었다 채움)이거나 최소 횟수 미달인 세트가 절반 이상 → 실패 누적, 2번 연속이면 감량
+  if (missed >= Math.ceil(ex.sets / 2)) {
+    const streak = (ex.failStreak || 0) + 1;
+    if (streak >= 2) {
+      const next = floorWeight(ex, w * 0.9);
+      return {
+        action: 'down', nextWeight: next, failStreak: 0,
+        reason: `두 번 연속 절반 넘는 세트를 한 번에 못 끝냈어요. 10% 내린 ${fmt(next)}로 자세와 횟수를 다시 쌓으면 금방 넘어섭니다.`,
+      };
+    }
+    return {
+      action: 'hold', nextWeight: w, failStreak: streak,
+      reason: `절반 넘는 세트를 중간에 쉬었다가 채웠어요. 컨디션 탓일 수 있으니 같은 무게로 한 번 더 해 보고, 또 그러면 무게를 내려요.`,
+    };
+  }
+
+  // 2) 모든 세트에서 목표 상한 횟수를 채움 → 증량
   if (allTop) {
     if (rpe == null || rpe <= target) {
       const big = rpe != null && rpe <= target - 2;
@@ -379,23 +397,7 @@ function decideCore(ex, sets, opts = {}) {
     }
     return {
       action: 'hold', nextWeight: w, failStreak: 0,
-      reason: `횟수는 다 채웠지만 힘들었어요. 같은 무게로 한 번 더 '적당'으로 채우면 올립니다.`,
-    };
-  }
-
-  // 2) 하한 횟수도 못 채운 세트가 절반 이상 → 실패 누적, 2번 연속이면 감량
-  if (missed >= Math.ceil(ex.sets / 2) || (rpe != null && rpe >= 10 && missed > 0)) {
-    const streak = (ex.failStreak || 0) + 1;
-    if (streak >= 2) {
-      const next = floorWeight(ex, w * 0.9);
-      return {
-        action: 'down', nextWeight: next, failStreak: 0,
-        reason: `두 번 연속 ${ex.repMin}회를 못 채웠어요. 10% 내린 ${fmt(next)}로 자세와 횟수를 다시 쌓으면 금방 넘어섭니다.`,
-      };
-    }
-    return {
-      action: 'hold', nextWeight: w, failStreak: streak,
-      reason: `${ex.repMin}회를 못 채운 세트가 있어요. 컨디션 탓일 수 있으니 같은 무게로 한 번 더 도전하세요. (다음에도 안 되면 감량)`,
+      reason: `횟수는 다 채웠지만 중간에 쉰 세트가 있었어요. 같은 무게로 한 번 더 쉬지 않고 채우면 올립니다.`,
     };
   }
 

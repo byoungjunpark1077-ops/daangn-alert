@@ -265,7 +265,8 @@ function renderStartChoice() {
     <button class="btn link" id="back-profile">← 목표 다시 고르기</button>
   </div>`;
   app.querySelectorAll('[data-split]').forEach((b) => b.onclick = () => {
-    S.program = templateProgram(S.profile, b.dataset.split || null); S.tab = 'today'; persist(); render();
+    S.program = templateProgram(S.profile, b.dataset.split || null); S.tab = 'today';
+    addToGym(S.program.days.flatMap((d) => d.exercises.map((x) => x.name))); persist(); render();
     if (b.dataset.split === 'my-machine' && !S.state.pastImported) importPast(false);
   });
   $('#back-profile').onclick = () => { S.profile = null; render(); };
@@ -422,7 +423,19 @@ async function askAiToday() {
       // 아직 손대지 않은 종목이면 AI 무게·횟수를 바로 채움
       if (!e.touched && !e.sets.some((s) => s.done)) applyAi(e);
     }
-    c.aiNote = out.note; c.ai = 'done';
+    // AI가 정한 오늘 순서: 이미 시작한 종목은 그 자리에 두고 나머지를 AI 순서대로
+    const rank = new Map((out.order || []).map((id, i) => [id, i]));
+    if (rank.size) {
+      const started = c.entries.filter((e) => e.sets.some((s) => s.done));
+      const rest = c.entries.filter((e) => !started.includes(e)).sort((a, b) => (rank.get(a.exId) ?? 99) - (rank.get(b.exId) ?? 99));
+      const before = c.entries.map((e) => e.exId).join();
+      c.entries = [...started, ...rest];
+      // 프로그램에도 반영해서 다음에 미리 볼 때도 이 순서로
+      if (day && !started.length) day.exercises.sort((a, b) => (rank.get(a.id) ?? 99) - (rank.get(b.id) ?? 99));
+      if (before !== c.entries.map((e) => e.exId).join()) c.aiNote = `${out.note} (순서도 오늘 컨디션에 맞게 바꿨어요)`;
+      else c.aiNote = out.note;
+    } else c.aiNote = out.note;
+    c.ai = 'done';
   } catch (err) {
     if (S.state.current?.id === cur.id) { S.state.current.ai = 'error'; S.state.current.aiError = err.message; }
   }
@@ -461,6 +474,7 @@ function viewSession(cur) {
     <header class="top"><div><small>${cur.deload ? '디로드 · ' : ''}${GOALS[cur.dayGoal]?.label || ''} · 운동 중</small><h2>${esc(cur.dayName)}</h2></div>
       <div class="progress"><b>${doneSets}</b>/${allSets}세트</div></header>
     ${aiBar}
+    <div class="notice small">세트 끝나면 누르기 · <b>쉬움</b> 몇 개든 더 할 수 있었다 · <b>적당</b> 쉬지 않고 한 번에 끝냈다 · <b>힘듦</b> 중간에 쉬었다가 채웠다</div>
     ${cur.entries.map((e, ei) => {
       const ai = e.ai; const en = e.engine;
       const last = historyFor(e.exId)[0];
@@ -470,7 +484,7 @@ function viewSession(cur) {
       <section class="card ex" data-ei="${ei}">
         <div class="ex-head"><h3>${esc(e.name)}</h3><span class="eq">${eqLabel(e.eq)}</span></div>
         ${e.memo ? `<small class="memo">${esc(e.memo)}</small>` : ''}
-        <small class="muted">표시된 무게·횟수대로 하고, 세트가 끝나면 쉬움 · 적당 · 힘듦 중 하나를 눌러 주세요 · 휴식 ${restTxt(e.plan.rest)}</small>
+        <small class="muted">휴식 ${restTxt(e.plan.rest)}</small>
         ${last ? `<small class="last">지난번(${daysAgo(last.date)}) ${esc(setsTxt(last.sets))}</small>` : ''}
         ${ai ? verdictBlock(ai.key, ai.weight, ai.reps, ai.reason, '✨ AI', ai.sets)
           : verdictBlock(cur.deload ? 'hold' : en.key, en.weight, work[0]?.reps || null, cur.deload ? '디로드라 같은 무게로 가볍게.' : en.reason, '', work.length)}
@@ -491,7 +505,7 @@ function viewSession(cur) {
               <input data-f="w" type="number" inputmode="decimal" step="0.5" min="0" value="${esc(s.w)}" aria-label="무게">
               <input data-f="reps" type="number" inputmode="numeric" min="0" value="${esc(s.reps)}" aria-label="횟수">
               <button class="check" data-act="toggle-set" aria-label="세트 완료">✓</button>
-              <div class="feelrow" role="group" aria-label="${n}세트 느낌">${Object.entries(FEEL).map(([k, f]) => `<button class="${k} ${s.feel === k ? 'on' : ''}" data-act="set-feel" data-v="${k}">${f.label}</button>`).join('')}</div>
+              <div class="feelrow" role="group" aria-label="${n}세트 느낌">${Object.entries(FEEL).map(([k, f]) => `<button class="${k} ${s.feel === k ? 'on' : ''}" data-act="set-feel" data-v="${k}" title="${f.hint}">${f.label}</button>`).join('')}</div>
             </div>`).join('')}
         </div>
         ${e.sets.some((s) => s.warmup) ? '<small class="muted warm-note">W = 웜업 세트 · 가볍게 몸 풀기, 증량 판단에는 안 들어가요</small>' : ''}
@@ -683,6 +697,7 @@ function editExercise(di, xi) {
       m.querySelector('#custom-add').onclick = () => {
         const names = ta.value.split('\n').map((x) => x.trim()).filter(Boolean);
         if (!names.length) return toast('종목 이름을 적어 주세요');
+        addToGym(names);
         for (const name of names) {
           const g = guessExercise(name);
           day.exercises.push(makeExercise(g, S.profile, { pending: !!S.apiKey, memo: /원\s*암/.test(name) ? '한 팔 기준' : '' }, goal));
@@ -871,11 +886,21 @@ function keyForm() {
     <button class="btn" data-act="save-key">저장</button>${S.apiKey ? '<button class="btn danger" data-act="del-key">삭제</button>' : ''}</div>`;
 }
 
+// 다니는 헬스장에 있는 기구·머신 목록 (프로그램 추천받기에 씀)
+function gymSection() {
+  const g = S.profile.gym || [];
+  return `<section class="card"><h3>내 헬스장 기구</h3>
+    <p class="muted small">헬스장에 있는 머신 이름을 틈틈이 적어 두세요(한 줄에 하나). 덤벨·바벨·케틀벨·스미스머신도 있으면 적어 주세요. 프로그램 추천받기 때 이 목록에서만 골라요. 프로그램에 넣은 종목은 자동으로 추가돼요.</p>
+    <textarea id="gym" rows="${Math.min(12, Math.max(4, g.length + 1))}" placeholder="예:\n해머 스트렝스 로우\n시티드 레그컬\n덤벨 (2~40kg)\n스미스머신">${esc(g.join('\n'))}</textarea>
+    <button class="btn" id="gym-save">저장 (${g.length}개)</button></section>`;
+}
+const addToGym = (names) => { S.profile.gym = [...new Set([...(S.profile.gym || []), ...names])]; };
+
 function viewCoach() {
   if (!S.apiKey) return `<header class="top"><h2>✨ AI 트레이너</h2></header>
     <div class="card"><p>AI 트레이너는 Claude가 퍼스널 트레이너처럼 일해요. 종목 이름만 넣으면 <b>기구·세트·횟수·시작 무게·순서</b>를 정하고, <b>운동 시작할 때 지난 기록을 보고 오늘 무게·세트·횟수</b>를 정해 주고, 전체 흐름을 검토해 처방 조정과 디로드 시점을 제안해요. 규칙 엔진은 키 없이도 항상 동작합니다.</p>
     <p>쓰려면 <b>Anthropic API 키</b>가 필요해요. <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Anthropic 콘솔</a>에서 키를 만든 뒤 여기에 넣어 주세요.</p>
-    ${keyForm()}</div>`;
+    ${keyForm()}</div>${gymSection()}`;
   const r = S.state.lastReview;
   const exName = (id) => { for (const d of S.program.days) for (const e of d.exercises) if (e.id === id) return e.name; return null; };
   const FIELD = { weight: '무게(kg)', sets: '세트', repMin: '최소 횟수', repMax: '최대 횟수', rpe: '강도(10=한계, 8=1~2회 남김)', inc: '증량 단위(kg)', rest: '휴식(초)' };
@@ -883,9 +908,9 @@ function viewCoach() {
   return `
     <header class="top"><h2>✨ AI 트레이너</h2><button class="btn tiny" data-act="criteria">판단 기준</button></header>
     <section class="card">
-      <label class="checkline"><input type="checkbox" id="free-w" ${S.profile.freeWeights ? 'checked' : ''}> 덤벨·바벨 운동도 추천받기 <small class="muted">(끄면 AI가 머신으로만 추천)</small></label>
       <label class="checkline"><input type="checkbox" id="ai-auto" ${S.state.aiAuto ? 'checked' : ''}> 운동 시작할 때 AI가 오늘 무게를 확인 <small class="muted">(시작할 때마다 1회 호출)</small></label>
     </section>
+    ${gymSection()}
     <section class="card">
       <h3>최근 기록 전체 검토</h3>
       <p class="muted small">최근 16회 기록과 지금 프로그램을 보고 처방 조정, 디로드 여부를 알려 줘요.</p>
@@ -904,10 +929,10 @@ function viewCoach() {
       </div>` : ''}
     </section>
     <section class="card" id="ai-program">
-      <h3>종목 새로 짜기</h3>
-      <p class="muted small">지금 운동일 구성(이름·목표·메모)은 그대로 두고 종목과 처방을 새로 짜요. 같은 종목은 지금 무게·기구를 이어받아요.</p>
+      <h3>프로그램 추천받기</h3>
+      <p class="muted small">${(S.profile.gym || []).length ? `위 헬스장 기구 ${S.profile.gym.length}개 중에서` : '헬스장 기구 목록이 없으면 흔한 머신으로'} 종목·순서·무게·횟수를 추천해요. 운동일 구성(이름·목표)은 그대로 두고, 마음에 들 때만 바꿔요.</p>
       <textarea id="req" rows="2" placeholder="예: 등 운동은 머신 위주로, 하체 날 단측 운동 하나 더"></textarea>
-      <button class="btn" data-act="gen" ${S.busy ? 'disabled' : ''}>${S.busy === 'gen' ? 'AI가 짜는 중… (최대 1~2분)' : 'AI로 짜기'}</button>
+      <button class="btn" data-act="gen" ${S.busy ? 'disabled' : ''}>${S.busy === 'gen' ? 'AI가 짜는 중… (최대 1~2분)' : '추천받기'}</button>
       ${draft ? `<div class="draft"><h4>${esc(draft.name)}</h4><p class="small">${esc(draft.notes)}</p>
         ${draft.days.map((d) => `<div class="draft-day"><b>${esc(d.name)}</b> <span class="goal-tag">${GOALS[d.goal]?.label || ''}</span><ul>${d.exercises.map((e) => `<li>${esc(e.name)} (${eqLabel(e.eq)}) — ${e.sets}×${e.repMin}–${e.repMax} ${effortTxt(e.rpe)}${e.weight != null ? ` · ${kg(e.weight)}` : ''}</li>`).join('')}</ul></div>`).join('')}
         <div class="btns"><button class="btn" data-act="drop-draft">버리기</button><button class="btn primary" data-act="use-draft">이 프로그램으로 바꾸기</button></div></div>` : ''}
@@ -955,7 +980,7 @@ function viewSettings() {
       <p class="muted small">기록은 이 기기에만 있어요. 폰을 바꾸기 전에 파일로 저장해 두세요.</p>
       <div class="btns"><button class="btn" data-act="export">백업 파일 저장</button><label class="btn">불러오기<input type="file" id="import" accept="application/json,.json" hidden></label></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v12 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v13 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -966,8 +991,11 @@ function afterRender() {
   if (he) he.onchange = () => { S.histEx = he.value; render(); };
   const auto = $('#ai-auto');
   if (auto) auto.onchange = () => { S.state.aiAuto = auto.checked; persist(); };
-  const fw = $('#free-w');
-  if (fw) fw.onchange = () => { S.profile.freeWeights = fw.checked; persist(); toast(fw.checked ? '이제 덤벨·바벨 운동도 추천해요' : '머신으로만 추천해요'); };
+  const gs = $('#gym-save');
+  if (gs) gs.onclick = () => {
+    S.profile.gym = [...new Set($('#gym').value.split(/\n|,/).map((x) => x.trim()).filter(Boolean))];
+    persist(); toast(`헬스장 기구 ${S.profile.gym.length}개 저장`); render();
+  };
   const warm = $('#warm-auto');
   if (warm) warm.onchange = () => { S.state.warmups = warm.checked; persist(); };
   const imp = $('#import');
@@ -1130,6 +1158,7 @@ if (S.program && !S.state.migNoLateral) {
   S.state.removedNames = [...new Set([...(S.state.removedNames || []), normName('덤벨 레터럴 레이즈')])];
   S.state.migNoLateral = true; persist();
 }
+if (S.program && S.profile && !S.profile.gym) { addToGym(S.program.days.flatMap((d) => d.exercises.map((x) => x.name))); persist(); }
 if (S.program && !S.state.migWeights) {
   for (const d of S.program.days) for (const ex of d.exercises) {
     if (ex.eq === 'plate' && ex.inc === 5) ex.inc = 2.5;
