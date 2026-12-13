@@ -135,7 +135,8 @@ function profileForm(p = {}) {
       <label>체중(kg, 선택)<input name="bodyweight" type="number" inputmode="decimal" step="0.1" value="${esc(p.bodyweight || '')}"></label>
       <label>성별(선택)<select name="sex"><option value="">선택 안 함</option>${['남성', '여성'].map((s) => `<option ${p.sex === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
     </div>
-    <label>알고 있는 무게(선택, AI가 시작 무게를 잡을 때 참고)<input name="lifts" placeholder="예: 벤치 60kg×8, 스쿼트 80kg×5" value="${esc(p.lifts || '')}"></label>
+    <label>알고 있는 무게 (선택 · 비워 둬도 돼요)<input name="lifts" placeholder="예: 레그 프레스 80kg×12, 해머 벤치 35kg×10" value="${esc(p.lifts || '')}">
+      <small class="muted">요즘 하는 종목을 '이름 무게×횟수'로 몇 개만 적어 주세요. AI가 새 프로그램을 짤 때 시작 무게를 정하는 데만 써요.</small></label>
     <label>부상·장비·선호(선택)<textarea name="notes" rows="2" placeholder="예: 왼쪽 무릎이 가끔 아파요">${esc(p.notes || '')}</textarea></label>`;
 }
 const readProfile = (form) => {
