@@ -1307,7 +1307,7 @@ function viewSettings() {
       <p class="muted small">기록은 이 기기에만 있어요. 폰을 바꾸기 전에 파일로 저장해 두세요.</p>
       <div class="btns"><button class="btn" data-act="export">백업 파일 저장</button><label class="btn">불러오기<input type="file" id="import" accept="application/json,.json" hidden></label></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v17 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v18 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1559,6 +1559,21 @@ if (S.program && !S.state.migWeights) {
     if (ex.eq === 'machine' && !ex.stack && w > 0 && w % 5 !== 0 && [0, 2.5, 5].includes(Math.round((w % 7) * 10) / 10)) { ex.stack = 7; ex.addOn = 2; ex.inc = 7; }
   }
   S.state.migWeights = true; persist();
+}
+// 사용자가 알려 줌: MTS 원 암 로우는 원판 머신(한쪽), 시티드 케이블 로우는 핀 꽂는 머신
+if (S.program && !S.state.migEq2) {
+  const fix = (x) => {
+    const n = normName(x.name);
+    if (/mts원암로우/.test(n)) { x.eq = 'plate'; x.inc = 2.5; x.stack = null; x.addOn = 0; }
+    else if (/^시티드케이블로우$/.test(n)) { x.eq = 'machine'; }
+  };
+  for (const ex of [...S.program.days.flatMap((d) => d.exercises), ...(S.program.extra || [])]) fix(ex);
+  for (const s of [...S.sessions, ...(S.state.current ? [S.state.current] : [])]) for (const e of s.entries) {
+    const n = normName(e.name);
+    if (/mts원암로우/.test(n)) { e.eq = 'plate'; if (e.plan) { e.plan.inc = 2.5; e.plan.stack = null; e.plan.addOn = 0; } }
+    else if (/^시티드케이블로우$/.test(n)) e.eq = 'machine';
+  }
+  S.state.migEq2 = true; persist();
 }
 if (S.state.current) keepAwake(true);
 render();

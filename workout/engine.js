@@ -73,7 +73,7 @@ export const LIBRARY = [
   { id: 'hsshoulder', name: '해머 스트렝스 숄더 프레스', type: 'compound', body: 'upper', eq: 'plate', inc: 2.5 },
   { id: 'hsrow', name: '해머 스트렝스 원 암 하이 로우', type: 'compound', body: 'upper', eq: 'plate', inc: 2.5 },
   { id: 'hspulldown', name: '해머 스트렝스 원 암 와이드 풀다운', type: 'compound', body: 'upper', eq: 'plate', inc: 2.5 },
-  { id: 'mtsrow', name: '해머 스트렝스 MTS 원 암 로우', type: 'compound', body: 'upper', eq: 'machine', inc: 2.5 },
+  { id: 'mtsrow', name: '해머 스트렝스 MTS 원 암 로우', type: 'compound', body: 'upper', eq: 'plate', inc: 2.5 },
   { id: 'rearmachine', name: '벤트 오버 레터럴 레이즈 머신', type: 'isolation', body: 'upper', eq: 'machine', inc: 2.5 },
   { id: 'dbshoulder', name: '덤벨 숄더 프레스', type: 'compound', body: 'upper', eq: 'dumbbell', inc: 2 },
   { id: 'row', name: '바벨 로우', type: 'compound', body: 'upper', eq: 'barbell', inc: 2.5 },
@@ -111,9 +111,9 @@ export const SPLITS = [
       ] },
       { name: '등', goal: 'hypertrophy', memo: '', ex: [
         M('랫 풀다운', 'compound', 'machine', 7, { sets: 4, repMin: 8, repMax: 12, weight: 47, memo: '해머 스트렝스', stack: 7, addOn: 2 }),
-        M('시티드 케이블 로우', 'compound', 'cable', 5, { sets: 4, repMin: 8, repMax: 12, weight: 35 }),
+        M('시티드 케이블 로우', 'compound', 'machine', 5, { sets: 4, repMin: 8, repMax: 12, weight: 35 }),
         M('해머 스트렝스 원 암 프론트 랫 풀다운', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 25, memo: '한 팔 기준' }),
-        M('해머 스트렝스 MTS 원 암 로우', 'compound', 'machine', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 35, memo: '한 팔 기준' }),
+        M('해머 스트렝스 MTS 원 암 로우', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 35, memo: '한 팔 기준' }),
         M('해머 스트렝스 원 암 와이드 풀다운', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 30, memo: '한 팔 기준' }),
       ] },
       { name: '가슴', goal: 'hypertrophy', memo: '', ex: [
@@ -251,7 +251,7 @@ export function guessExercise(name) {
   const n = name.replace(/\s/g, '');
   const iso = /(레이즈|컬|익스텐션|플라이|크로스오버|펙덱|푸시다운|킥백|크런치|어브덕|어덕|카프|풀오버|스트레이트암|리어델트)/.test(n);
   let eq = 'machine';
-  if (/MTS|셀렉|핀머신/i.test(n)) eq = 'machine';
+  if (/셀렉|핀머신|시티드(케이블)?로우/i.test(n)) eq = 'machine';
   else if (/덤벨/.test(n)) eq = 'dumbbell';
   else if (/케틀벨/.test(n)) eq = 'kettlebell';
   else if (/바벨|데드리프트|백스쿼트|프론트스쿼트/.test(n)) eq = 'barbell';
