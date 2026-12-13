@@ -2,7 +2,7 @@
 // API 키는 이 기기의 브라우저 저장소에만 있고, Anthropic API로만 보냅니다.
 // SDK는 필요할 때만 불러옵니다(오프라인에서도 앱 나머지는 그대로 동작).
 
-import { GOALS, LEVELS, EQUIPMENT, FEEL, dayGoal, feelOf } from './engine.js';
+import { GOALS, LEVELS, EQUIPMENT, FEEL, dayGoal, feelOf, stackTxt, weightLadder } from './engine.js';
 
 const MODEL = 'claude-opus-5-5';
 
@@ -162,7 +162,12 @@ function profileText(p) {
 }
 
 const setTxt = (x) => { const f = feelOf(x); return `${x.w}kg×${x.reps}${f ? `(${FEEL[f].label})` : ''}`; };
-const exInfo = (e) => `${e.name} [${EQUIPMENT[e.eq]?.label || e.eq}${e.memo ? `, 메모: ${e.memo}` : ''}]`;
+// 핀 머신에 스택·추가판이 정해져 있으면 지금 무게 근처에서 맞출 수 있는 무게도 알려 줌
+const ladderTxt = (e) => {
+  const w = Number(e.weight) || 0; const lad = weightLadder(e, w * 1.4 + 20);
+  return lad ? `, 맞출 수 있는 무게: ${lad.filter((v) => v > 0 && v >= w * 0.6 && v <= w * 1.4 + 10).join('/')}kg` : '';
+};
+const exInfo = (e) => `${e.name} [${EQUIPMENT[e.eq]?.label || e.eq}${stackTxt(e) ? `, ${stackTxt(e)}${ladderTxt(e)}` : ''}${e.memo ? `, 메모: ${e.memo}` : ''}]`;
 const dayInfo = (d, profile) => `${d.name} (목표: ${GOALS[dayGoal(d, profile)].label}${d.memo ? `, ${d.memo}` : ''})`;
 
 export async function generateProgram({ apiKey, profile, request, program }) {
@@ -248,7 +253,7 @@ history가 없고 weight가 'AI 추정'인 종목은 그 추정 무게로 시작
 4. 하한을 못 채운 세트가 절반 이상인 게 두 번 연속이면 약 10% 감량.
 5. 마지막 운동이 10일 이상 전이거나, 컨디션이 피곤하거나 아픈 곳이 있으면 증량하지 말고 유지 또는 5~10% 낮게. 아픈 곳이 있으면 그 부위 종목은 가볍게 하라고 하세요.
 6. engine은 앱의 규칙 엔진 계산이니 참고하고, 다르게 판단하면 reason에 이유를 쓰세요.
-7. 무게는 기구에서 실제로 맞출 수 있는 값으로: 핀 꽂는 머신·케이블은 그 종목의 증량 단위 배수, 원판 머신(해머 스트렝스 등)은 한쪽 무게로, 한쪽에 원판 조합으로 맞출 수 있는 값(보통 2.5kg 단위), 덤벨은 있는 무게(보통 1~2kg 단위). 메모에 '한 팔 기준' 등이 있으면 그 기준을 따르세요.
+7. 무게는 기구에서 실제로 맞출 수 있는 값으로: 핀 꽂는 머신·케이블은 그 종목의 증량 단위 배수(핀 한 칸 무게와 추가판이 적혀 있으면 '맞출 수 있는 무게' 중에서만), 원판 머신(해머 스트렝스 등)은 한쪽 무게로, 한쪽에 원판 조합으로 맞출 수 있는 값(보통 2.5kg 단위), 덤벨은 있는 무게(보통 1~2kg 단위). 메모에 '한 팔 기준' 등이 있으면 그 기준을 따르세요.
 8. 머신은 한 단계 올릴 때 무게 차이가 비율로 큰 경우가 많습니다(예: 20kg에서 25kg). 그럴 땐 증량하면서 목표 횟수를 범위 하한 쪽으로 낮춰 주세요.
 9. 웜업 세트는 앱이 작업 무게에 맞춰 자동으로 넣습니다. weightKg·sets·targetReps는 작업 세트만 정하세요. history도 작업 세트만 보여 줍니다.`;
   return ask({ apiKey, schema: TODAY_SCHEMA, prompt, effort: 'low' });

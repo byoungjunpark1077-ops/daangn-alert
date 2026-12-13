@@ -1,6 +1,6 @@
 import {
   GOALS, LEVELS, LIBRARY, EQUIPMENT, SPLITS, guessExercise, FEEL, feelToRpe, feelOf, effortTxt, uid, roundTo, makeExercise, templateProgram, dayGoal,
-  decide, suggestReps, deloadPlan, deloadDue, e1rm, sessionVolume, workSets, warmupLevels, warmupSets,
+  decide, suggestReps, deloadPlan, deloadDue, e1rm, sessionVolume, workSets, warmupLevels, warmupSets, snapWeight, stackTxt,
 } from './engine.js';
 import { PAST } from './my-history.js';
 import { generateProgram, reviewTraining, planToday, arrangeDay } from './ai.js';
@@ -371,7 +371,7 @@ function startSession() {
       const wu = S.state.warmups !== false ? levels[i] : null;
       return {
         exId: ex.id, name: ex.name, eq: ex.eq, memo: ex.memo || '', type: ex.type, wu,
-        plan: { sets: ex.sets, repMin: ex.repMin, repMax: ex.repMax, rpe: ex.rpe, weight: ex.weight, rest: ex.rest, inc: ex.inc },
+        plan: { sets: ex.sets, repMin: ex.repMin, repMax: ex.repMax, rpe: ex.rpe, weight: ex.weight, rest: ex.rest, inc: ex.inc, stack: ex.stack, addOn: ex.addOn, addKg: ex.addKg },
         engine: engineVerdict(ex0), ai: null, touched: false,
         sets: [...warmupSets(ex, ex.weight, wu, goal), ...reps.map((r) => ({ w: ex.weight ?? '', reps: r, rpe: '', feel: '', done: false }))],
       };
@@ -394,7 +394,7 @@ async function askAiToday() {
     for (const r of out.exercises) {
       const e = c.entries.find((x) => x.exId === r.exerciseId); if (!e) continue;
       const step = e.plan.inc || 2.5;
-      e.ai = { key: AI_V[r.verdict] || 'hold', weight: r.weightKg > 0 ? roundTo(r.weightKg, Math.min(step, 2.5) / 2) : null, reps: clamp(r.targetReps, 1, 60, null), sets: clamp(r.sets, 1, 10, null), reason: r.reason };
+      e.ai = { key: AI_V[r.verdict] || 'hold', weight: r.weightKg > 0 ? (snapWeight({ eq: e.eq, ...e.plan }, r.weightKg) ?? roundTo(r.weightKg, Math.min(step, 2.5) / 2)) : null, reps: clamp(r.targetReps, 1, 60, null), sets: clamp(r.sets, 1, 10, null), reason: r.reason };
       // 아직 손대지 않은 종목이면 AI 무게·횟수를 바로 채움
       if (!e.touched && !e.sets.some((s) => s.done)) applyAi(e);
     }
@@ -422,7 +422,7 @@ function applyAi(e) {
   }
   // 작업 무게가 바뀌었고 웜업을 아직 안 했으면 웜업도 다시 맞춤
   if (e.ai.weight != null && !e.sets.some((s) => s.warmup && s.done)) {
-    const warm = warmupSets({ eq: e.eq, inc: e.plan.inc }, e.ai.weight, e.wu, S.state.current?.dayGoal);
+    const warm = warmupSets({ eq: e.eq, ...e.plan }, e.ai.weight, e.wu, S.state.current?.dayGoal);
     e.sets = [...warm, ...workOf(e)];
   }
 }
@@ -580,7 +580,7 @@ function viewProgram() {
         ${d.orderNote ? `<div class="notice ai small">✨ ${esc(d.orderNote)} ${d.prevOrder ? '<button class="btn tiny" data-act="undo-order">되돌리기</button>' : ''}</div>` : ''}
         ${d.exercises.map((ex, xi) => `
           <button class="plan-row as-btn" data-act="edit-ex" data-xi="${xi}">
-            <div><b><span class="ord">${xi + 1}</span>${esc(ex.name)}</b> <span class="eq">${eqLabel(ex.eq)}</span>${d.orderReasons?.[ex.id] ? `<small class="why">↳ ${esc(d.orderReasons[ex.id])}</small>` : ''}<small>${ex.sets}×${ex.repMin}–${ex.repMax} · ${effortTxt(ex.rpe)} · +${ex.inc}kg씩${ex.memo ? ` · ${esc(ex.memo)}` : ''}</small></div>
+            <div><b><span class="ord">${xi + 1}</span>${esc(ex.name)}</b> <span class="eq">${eqLabel(ex.eq)}</span>${d.orderReasons?.[ex.id] ? `<small class="why">↳ ${esc(d.orderReasons[ex.id])}</small>` : ''}<small>${ex.sets}×${ex.repMin}–${ex.repMax} · ${effortTxt(ex.rpe)} · ${stackTxt(ex) || `+${ex.inc}kg씩`}${ex.memo ? ` · ${esc(ex.memo)}` : ''}</small></div>
             <div class="w">${ex.pending ? '<span class="tag">✨ 정하는 중</span>' : ex.weight == null ? '<span class="tag">무게 찾기</span>' : `${kg(ex.weight)}${ex.estimated ? '<small>AI 추정</small>' : ''}`}</div>
           </button>`).join('')}
         <div class="btns"><button class="btn tiny" data-act="add-ex">+ 종목 추가</button>
@@ -680,13 +680,16 @@ function editExercise(di, xi) {
     <div class="row3">${num('sets', '세트', ex.sets)}${num('repMin', '최소 횟수', ex.repMin)}${num('repMax', '최대 횟수', ex.repMax)}</div>
     <label>강도 (세트 끝에 힘을 얼마나 남길지)<select name="rpe">${[...new Set([...RPES, ex.rpe])].sort((a, b) => a - b).map((r) => `<option value="${r}" ${r === ex.rpe ? 'selected' : ''}>${effortTxt(r)}${r === ex.rpe && !RPES.includes(r) ? ' (지금 값)' : ''}</option>`).join('')}</select></label>
     <div class="row2">${num('inc', '증량(kg)', ex.inc, 0.5)}${num('rest', '휴식(초)', ex.rest, 15)}</div>
+    <div class="stackbox" ${ex.eq === 'machine' ? '' : 'hidden'}>
+      <div class="row2">${num('stack', '핀 한 칸 무게(kg) · 비우면 증량 단위대로', ex.stack, 0.5)}${num('addOn', '2.5kg 추가판 개수', ex.addOn || '', 1)}</div>
+      <p class="muted small">예: 한 칸 7kg에 2.5kg 추가판이 2개 있으면 7 · 9.5 · 12 · 14 · 16.5 · 19 · 21…처럼 맞출 수 있는 무게로만 올리고 내려요.</p></div>
     <button type="button" class="btn link small" data-reset>${GOALS[goal].label} 기본값으로</button>
     <p class="muted small">원판 머신은 한쪽에 꽂은 무게로 적어요(양쪽 합계 아님). 증량 단위도 한쪽 기준이에요. 기구를 바꾸면 무게 기준이 달라지니 무게를 비워서 '무게 찾기'로 다시 시작하는 걸 권해요.</p>
     <div class="btns"><button type="button" class="btn" data-move="-1">▲</button><button type="button" class="btn" data-move="1">▼</button>
       <button type="button" class="btn danger" data-del>삭제</button><span class="grow"></span><button type="button" class="btn" data-close>취소</button><button class="btn primary">저장</button></div></form>`,
   (m, close) => {
     const form = m.querySelector('#ex-form');
-    form.eq.onchange = () => { form.inc.value = EQUIPMENT[form.eq.value].step; };
+    form.eq.onchange = () => { form.inc.value = EQUIPMENT[form.eq.value].step; m.querySelector('.stackbox').hidden = form.eq.value !== 'machine'; };
     form.onsubmit = (e) => {
       e.preventDefault();
       const f = new FormData(form);
@@ -697,6 +700,7 @@ function editExercise(di, xi) {
         weight: f.get('weight') === '' ? null : n('weight', null),
         sets: Math.max(1, n('sets', 3)), repMin, repMax: Math.max(repMin, n('repMax', repMin)),
         rpe: clamp(n('rpe', 8), 5, 10, 8), inc: Math.max(0.25, n('inc', 2.5)), rest: Math.max(0, n('rest', 90)),
+        stack: f.get('eq') === 'machine' && n('stack', 0) > 0 ? n('stack', 0) : null, addOn: Math.max(0, Math.min(6, n('addOn', 0))), addKg: ex.addKg || 2.5,
       };
       if (day.exercises[xi].weight !== ex.weight) { day.exercises[xi].failStreak = 0; day.exercises[xi].estimated = false; }
       persist(); close(); render();
@@ -1005,7 +1009,7 @@ app.addEventListener('click', (e) => {
       flushInputs();
       const entry = S.state.current.entries[Number(exEl.dataset.ei)];
       const w = Number(workOf(entry).find((s) => !s.done)?.w) || Number(entry.plan.weight) || 0;
-      const warm = warmupSets({ eq: entry.eq, inc: entry.plan.inc }, w, 'full', S.state.current.dayGoal);
+      const warm = warmupSets({ eq: entry.eq, ...entry.plan }, w, 'full', S.state.current.dayGoal);
       if (!warm.length) { toast(w ? '무게가 가벼워서 웜업 없이 바로 해도 돼요' : '먼저 작업 무게를 적어 주세요'); break; }
       entry.wu = 'full'; entry.sets = [...warm, ...entry.sets]; persist(); render(); break;
     }
@@ -1076,6 +1080,15 @@ app.addEventListener('change', (e) => {
 
 // 예전 버전 데이터 이어받기: 운동일 목표·메모, 종목 메모
 if (S.program) for (const d of S.program.days) { d.goal ||= S.profile?.goal; d.memo ??= ''; for (const ex of d.exercises) ex.memo ??= ''; }
+// 한 번만: 원판 머신은 한쪽 2.5kg씩 / 5의 배수가 아닌 핀 머신 무게(47, 26 등)는 7kg 스택 + 2.5kg 추가판 2개로 봄
+if (S.program && !S.state.migWeights) {
+  for (const d of S.program.days) for (const ex of d.exercises) {
+    if (ex.eq === 'plate' && ex.inc === 5) ex.inc = 2.5;
+    const w = Number(ex.weight);
+    if (ex.eq === 'machine' && !ex.stack && w > 0 && w % 5 !== 0 && [0, 2.5, 5].includes(Math.round((w % 7) * 10) / 10)) { ex.stack = 7; ex.addOn = 2; ex.inc = 7; }
+  }
+  S.state.migWeights = true; persist();
+}
 if (S.state.current) keepAwake(true);
 render();
 // 운동 중 화면을 다시 열었는데 AI 확인이 끊겼으면 다시 묻기

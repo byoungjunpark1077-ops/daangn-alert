@@ -35,7 +35,7 @@ export const LEVELS = {
 export const EQUIPMENT = {
   barbell: { label: '바벨', step: 2.5 },
   dumbbell: { label: '덤벨', step: 2 },
-  machine: { label: '머신(핀 꽂는)', step: 5 },
+  machine: { label: '머신(핀 꽂는)', step: 5 }, // 핀 한 칸 무게·추가판은 종목마다 stack/addOn으로
   plate: { label: '원판 머신 · 한쪽 무게', step: 2.5, perSide: true }, // 무게는 한쪽에 꽂은 원판 기준
   cable: { label: '케이블', step: 2.5 },
   smith: { label: '스미스머신', step: 2.5 },
@@ -56,9 +56,9 @@ export const LIBRARY = [
   { id: 'legcurl', name: '라잉 레그컬', type: 'isolation', body: 'lower', eq: 'machine', inc: 5 },
   { id: 'calf', name: '스탠딩 카프 레이즈', type: 'isolation', body: 'lower', eq: 'machine', inc: 5 },
   { id: 'smithsquat', name: '스미스 스쿼트', type: 'compound', body: 'lower', eq: 'smith', inc: 5 },
-  { id: 'hacksquat', name: '핵 스쿼트', type: 'compound', body: 'lower', eq: 'plate', inc: 5 },
-  { id: 'vsquat', name: '리버스 브이 스쿼트', type: 'compound', body: 'lower', eq: 'plate', inc: 5 },
-  { id: 'pendulum', name: '펜듈럼 스쿼트', type: 'compound', body: 'lower', eq: 'plate', inc: 5 },
+  { id: 'hacksquat', name: '핵 스쿼트', type: 'compound', body: 'lower', eq: 'plate', inc: 2.5 },
+  { id: 'vsquat', name: '리버스 브이 스쿼트', type: 'compound', body: 'lower', eq: 'plate', inc: 2.5 },
+  { id: 'pendulum', name: '펜듈럼 스쿼트', type: 'compound', body: 'lower', eq: 'plate', inc: 2.5 },
   { id: 'seatedcurl', name: '시티드 레그컬', type: 'isolation', body: 'lower', eq: 'machine', inc: 5 },
   { id: 'abductor', name: '힙 어브덕션 머신', type: 'isolation', body: 'lower', eq: 'machine', inc: 5 },
   { id: 'lunge', name: '덤벨 워킹 런지', type: 'compound', body: 'lower', eq: 'dumbbell', inc: 2 },
@@ -103,13 +103,13 @@ export const SPLITS = [
   {
     id: 'my-machine', label: '내 머신 루틴: 하체 / 등 / 가슴+어깨', desc: '주 3회 · 지금 하는 종목과 무게로 시작 · 하체는 근력, 상체는 근비대', days: [
       { name: '하체', goal: 'strength', memo: '근력 향상 + 하체를 잘 쓰기', ex: [
-        M('레그 프레스', 'compound', 'plate', 5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 80 }),
-        M('리버스 브이 스쿼트', 'compound', 'plate', 5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 45 }),
+        M('레그 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 80 }),
+        M('리버스 브이 스쿼트', 'compound', 'plate', 2.5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 45 }),
         M('해머 스트렝스 불가리안 스플릿 스쿼트', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, rest: 90, weight: 5, memo: '한 다리씩' }),
         M('레그 익스텐션', 'isolation', 'machine', 5, { sets: 4, repMin: 10, repMax: 12, rest: 75, weight: 40 }),
       ] },
       { name: '등', goal: 'hypertrophy', memo: '', ex: [
-        M('랫 풀다운', 'compound', 'machine', 5, { sets: 4, repMin: 8, repMax: 12, weight: 47, memo: '해머 스트렝스' }),
+        M('랫 풀다운', 'compound', 'machine', 7, { sets: 4, repMin: 8, repMax: 12, weight: 47, memo: '해머 스트렝스', stack: 7, addOn: 2 }),
         M('시티드 케이블 로우', 'compound', 'cable', 5, { sets: 4, repMin: 8, repMax: 12, weight: 35 }),
         M('해머 스트렝스 원 암 프론트 랫 풀다운', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 25, memo: '한 팔 기준' }),
         M('해머 스트렝스 MTS 원 암 로우', 'compound', 'machine', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 35, memo: '한 팔 기준' }),
@@ -118,7 +118,7 @@ export const SPLITS = [
       { name: '가슴+어깨', goal: 'hypertrophy', memo: '', ex: [
         M('해머 벤치 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 40 }),
         M('해머 스트렝스 인클라인 체스트 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20 }),
-        M('펙 플라이 머신', 'isolation', 'machine', 5, { sets: 4, repMin: 10, repMax: 15, rest: 75, weight: 26, memo: '해머 스트렝스 핀 머신' }),
+        M('펙 플라이 머신', 'isolation', 'machine', 7, { sets: 4, repMin: 10, repMax: 15, rest: 75, weight: 26, memo: '해머 스트렝스 핀 머신', stack: 7, addOn: 2 }),
         M('해머 스트렝스 숄더 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20 }),
         M('덤벨 레터럴 레이즈', 'isolation', 'dumbbell', 1, { sets: 4, repMin: 10, repMax: 15, rest: 60, weight: 6, memo: '덤벨이 2kg 단위면 증량 단위를 2로' }),
         M('벤트 오버 레터럴 레이즈 머신', 'isolation', 'machine', 2.5, { sets: 4, repMin: 10, repMax: 15, rest: 60, weight: 10 }),
@@ -192,6 +192,41 @@ export function effortTxt(rpe) {
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
+/* ----- 실제로 맞출 수 있는 무게 -----
+ * 핀 머신: stack(핀 한 칸 kg) + 추가판(addKg, 기본 2.5) addOn개 → k×stack + j×addKg
+ *   예: 7kg 스택 + 2.5kg 추가판 2개 → 7, 9.5, 12, 14, 16.5, 19, 21 …
+ * 그 밖: inc(증량 단위)의 배수 */
+const r2 = (v) => Math.round(v * 100) / 100;
+export function weightLadder(ex, upto) {
+  const st = Number(ex.stack) || 0;
+  if (ex.eq !== 'machine' || st <= 0) return null;
+  const n = Math.max(0, Math.min(6, Math.round(Number(ex.addOn) || 0))), a = Number(ex.addKg) || 2.5;
+  const out = new Set();
+  for (let k = 0; k * st <= upto + st; k++) for (let j = 0; j <= n; j++) out.add(r2(k * st + j * a));
+  return [...out].sort((x, y) => x - y);
+}
+// w보다 times단계 위의 무게
+export function stepUp(ex, w, times = 1) {
+  const lad = weightLadder(ex, w * 1.5 + 60);
+  if (!lad) { const s = ex.inc || 2.5; return roundTo(w + s * times, s); }
+  const above = lad.filter((v) => v > w + 1e-9);
+  return above[Math.min(times, above.length) - 1] ?? w;
+}
+// w 이하에서 맞출 수 있는 가장 무거운 무게
+export function floorWeight(ex, w) {
+  const lad = weightLadder(ex, w + 60);
+  if (!lad) { const s = ex.inc || STEP[ex.eq] || 2.5; return r2(Math.floor(w / s + 1e-9) * s); }
+  return lad.filter((v) => v <= w + 1e-9).at(-1) ?? 0;
+}
+// 가장 가까운 맞출 수 있는 무게 (AI가 준 무게 맞추기)
+export function snapWeight(ex, w) {
+  const lad = weightLadder(ex, w + 60);
+  if (!lad) return null;
+  return lad.reduce((b, v) => (Math.abs(v - w) < Math.abs(b - w) ? v : b), lad[0]);
+}
+// 사람이 읽는 기구 설명
+export const stackTxt = (ex) => (weightLadder(ex, 0) ? `핀 한 칸 ${+ex.stack}kg${ex.addOn ? ` + 추가판 ${+(ex.addKg || 2.5)}kg×${ex.addOn}` : ''}` : '');
+
 export function roundTo(w, step) {
   if (!step) return Math.round(w * 10) / 10;
   return Math.round(Math.round(w / step) * step * 100) / 100;
@@ -220,7 +255,7 @@ export function guessExercise(name) {
   else if (/해머|원판|레그프레스|브이스쿼트|핵스쿼트|펜듈럼|T바/.test(n)) eq = 'plate';
   else if (/풀업|친업|딥스/.test(n)) eq = 'bodyweight';
   const lower = /(스쿼트|레그|런지|데드|힙|카프|스텝업|어브덕|어덕|글루트)/.test(n);
-  const inc = lower && (eq === 'plate' || eq === 'barbell') && !iso ? 5 : STEP[eq];
+  const inc = lower && eq === 'barbell' && !iso ? 5 : STEP[eq]; // 원판 머신은 한쪽 2.5kg씩
   return { name: name.trim(), type: iso ? 'isolation' : 'compound', eq, inc, body: lower ? 'lower' : 'upper' };
 }
 
@@ -308,7 +343,6 @@ export function decide(ex, sets, opts = {}) {
   const allSets = done.length >= ex.sets;
   const allTop = allSets && done.every((s) => s.reps >= ex.repMax);
   const missed = done.filter((s) => s.reps < ex.repMin).length;
-  const step = ex.inc || 2.5;
   const target = ex.rpe || 8;
   const totalReps = done.reduce((a, s) => a + Number(s.reps), 0);
   const fmt = (n) => `${+n.toFixed(2)}kg`;
@@ -317,7 +351,7 @@ export function decide(ex, sets, opts = {}) {
   if (allTop) {
     if (rpe == null || rpe <= target) {
       const big = rpe != null && rpe <= target - 2;
-      const next = roundTo(w + step * (big ? 2 : 1), step);
+      const next = stepUp(ex, w, big ? 2 : 1);
       const jump = w > 0 ? (next - w) / w : 0;
       const jumpNote = jump >= 0.12 ? ` 한 번에 ${Math.round(jump * 100)}% 오르는 거라 처음엔 ${ex.repMin}회 근처만 해도 충분해요.` : '';
       return {
@@ -337,7 +371,7 @@ export function decide(ex, sets, opts = {}) {
   if (missed >= Math.ceil(ex.sets / 2) || (rpe != null && rpe >= 10 && missed > 0)) {
     const streak = (ex.failStreak || 0) + 1;
     if (streak >= 2) {
-      const next = Math.max(0, Math.floor((w * 0.9) / step) * step);
+      const next = floorWeight(ex, w * 0.9);
       return {
         action: 'down', nextWeight: next, failStreak: 0,
         reason: `두 번 연속 ${ex.repMin}회를 못 채웠어요. 10% 내린 ${fmt(next)}로 자세와 횟수를 다시 쌓으면 금방 넘어섭니다.`,
@@ -426,10 +460,9 @@ export function warmupSets(ex, workWeight, level, goal) {
   const steps = level === 'full'
     ? [[0.5, 10], [0.7, 6], ...(goal === 'strength' ? [[0.85, 3]] : [])]
     : [[0.6, 6]];
-  const step = ex.inc || STEP[ex.eq] || 2.5;
   const out = [];
   for (const [p, reps] of steps) {
-    const kg = Math.floor((w * p) / step) * step;
+    const kg = floorWeight(ex, w * p);
     if (kg <= 0 || kg >= w || out.some((x) => x.w === kg)) continue;
     out.push({ w: kg, reps, rpe: '', feel: '', done: false, warmup: true });
   }
