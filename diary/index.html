@@ -23,10 +23,6 @@
       <button class="btn icon" id="nextDay" title="다음날" aria-label="다음날">›</button>
       <button class="btn" id="todayBtn">오늘</button>
     </div>
-    <div class="group" id="sideTabs">
-      <button class="btn tab" data-side="L">계획</button>
-      <button class="btn tab" data-side="R">기록</button>
-    </div>
     <div class="group" id="tools">
       <button class="sw" data-color="#1f1f1f" style="--c:#1f1f1f" aria-label="검정 펜"></button>
       <button class="sw" data-color="#1f4fb5" style="--c:#1f4fb5" aria-label="파랑 펜"></button>
@@ -44,15 +40,14 @@
   </header>
   <main id="stage">
     <div id="pages">
-      <div class="page" data-side="L"><canvas class="bg"></canvas><canvas class="ink"></canvas><canvas class="live"></canvas></div>
-      <div class="page" data-side="R"><canvas class="bg"></canvas><canvas class="ink"></canvas><canvas class="live"></canvas></div>
+      <div class="page"><canvas class="bg"></canvas><canvas class="ink"></canvas><canvas class="live"></canvas></div>
     </div>
   </main>
 </div>
 
 <div id="statusMenu" class="pop" hidden>
   <button data-s="done"><b class="m done">✓</b> 완료</button>
-  <button data-s="fwd"><b class="m fwd">→</b> 다음날로 미루기</button>
+  <button data-s="fwd"><b class="m fwd">→</b> 미룸</button>
   <button data-s="cancel"><b class="m cancel">✗</b> 취소</button>
   <button data-s="prog"><b class="m prog">•</b> 진행 중</button>
   <button data-s="none" class="sub">표시 지우기</button>
@@ -73,8 +68,8 @@
   <div class="panel" id="menuPanel" hidden>
     <div class="ph"><h2>메뉴</h2><span class="sp"></span><button class="btn icon close" aria-label="닫기">✕</button></div>
     <label class="row"><span>손가락으로도 쓰기<small>펜 없이 쓸 때 켜세요. 켜면 넘기기는 위 화살표로 합니다.</small></span><input type="checkbox" id="fingerChk"></label>
-    <label class="row"><span>쪽 보기</span>
-      <select id="viewSel"><option value="auto">자동 (가로면 펼침)</option><option value="spread">두 쪽 펼침</option><option value="single">한 쪽씩</option></select>
+    <label class="row"><span>화면 맞춤</span>
+      <select id="viewSel"><option value="width">너비에 맞춤 (크게, 위아래로 밀기)</option><option value="page">한 화면에 다 보기</option></select>
     </label>
     <button class="row act" id="imgBtn"><span>이 날을 이미지로 저장</span></button>
     <button class="row act" id="exportBtn"><span>백업 파일 내보내기<small id="backupInfo"></small></span></button>
@@ -85,12 +80,13 @@
   <div class="panel" id="helpPanel" hidden>
     <div class="ph"><h2>사용법</h2><span class="sp"></span><button class="btn icon close" aria-label="닫기">✕</button></div>
     <div class="help">
-      <p><b>쓰기</b>: 펜(애플펜슬·S펜)으로 쓰면 글씨가 되고, 손바닥이나 손가락은 무시합니다.</p>
-      <p><b>넘기기</b>: 손가락으로 옆으로 밀면 쪽과 날짜가 넘어갑니다. 한 쪽씩 볼 때는 손가락으로 위아래로 밀어 스크롤합니다.</p>
-      <p><b>우선업무 목록</b>: 맨 왼쪽 <b>상태</b> 칸을 손가락이나 펜으로 톡 치면 ✓ 완료, → 미룸, ✗ 취소, • 진행 중을 고를 수 있습니다.
-        <b>→ 미룸</b>을 고르면 그 줄에 쓴 글씨가 다음날 목록의 빈 줄로 그대로 옮겨 적힙니다.</p>
-      <p><b>순위</b> 칸에는 A1, B2처럼 중요도와 순서를 적으세요.</p>
-      <p><b>지우개</b>: 지우개를 고르고 지울 획을 문지르면 획 단위로 지워집니다. S펜은 옆 버튼을 누른 채 쓰면 지우개가 됩니다.</p>
+      <p><b>하루 한 쪽</b>: 위에는 오늘 달성률, 왼쪽은 <b>오늘 해야 할 일</b>, 오른쪽은 <b>내일 할 일</b>, 아래는 <b>오늘의 기록</b>입니다.</p>
+      <p><b>내일 할 일</b>에 적은 글씨는 다음날 쪽의 <b>오늘 해야 할 일</b> 같은 줄에 그대로 나타납니다. 다음날 쪽에서 할 일을 더 적어도 됩니다.</p>
+      <p><b>상태</b>: 오늘 해야 할 일 맨 왼쪽 칸을 손가락이나 펜으로 톡 치면 ✓ 완료, → 미룸, ✗ 취소, • 진행 중을 고를 수 있습니다.
+        미룸은 표시만 하니, 다시 할 일은 내일 할 일에 직접 적으세요.</p>
+      <p><b>달성률</b> = 완료한 일 ÷ 적은 할 일(취소한 일은 빼고). 달력에도 날마다 달성률이 나옵니다.</p>
+      <p><b>쓰기·넘기기</b>: 펜으로 쓴 것만 글씨가 되고 손바닥·손가락은 무시합니다. 손가락으로 옆으로 밀면 날짜가 넘어가고, 위아래로 밀면 스크롤됩니다.</p>
+      <p><b>지우개</b>: 지우개를 고르고 지울 획을 문지르면 획 단위로 지워집니다. S펜은 옆 버튼을 누른 채 문지르면 지우개가 됩니다.</p>
       <p><b>저장</b>: 쓰는 즉시 이 기기에 저장되고 인터넷 없이도 열립니다.
         아이패드는 <b>공유 → 홈 화면에 추가</b>로 설치해서 쓰세요. 설치하지 않고 사파리에서만 쓰면 오래 안 열었을 때 기록이 지워질 수 있습니다.</p>
       <p><b>기기 바꾸기</b>: 메뉴 → 백업 파일 내보내기 → 새 기기(갤럭시 등)에서 이 앱을 열고 백업 파일 불러오기. 가끔 내보내 두면 안전합니다.</p>

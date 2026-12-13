@@ -1,5 +1,5 @@
 /* 하루 서비스 워커: 한 번 열면 인터넷 없이도 실행 */
-const CACHE = 'haru-v1';
+const CACHE = 'haru-v2';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
