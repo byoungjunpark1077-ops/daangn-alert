@@ -105,9 +105,10 @@ const TODAY_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['exerciseId', 'verdict', 'weightKg', 'sets', 'targetReps', 'reason'],
+        required: ['exerciseId', 'verdict', 'weightKg', 'sets', 'targetReps', 'restSec', 'reason'],
         properties: {
           exerciseId: { type: 'string', description: '입력 JSON의 id 그대로' },
+          restSec: { type: 'integer', description: '이 종목 세트 사이 휴식(초). 목표·무게·종목에 맞게 (근력 다관절 150~180, 근비대 다관절 90~120, 단관절 60~75 정도)' },
           sets: { type: 'integer', description: '오늘 할 작업 세트 수. 보통 처방 세트 수 그대로, 컨디션이 나쁘거나 오래 쉬었으면 줄임' },
           verdict: { type: 'string', enum: ['increase', 'same_again', 'more_reps', 'decrease', 'find_weight'],
             description: 'increase=증량, same_again=같은 무게 한 번 더, more_reps=같은 무게로 횟수 늘리기, decrease=감량, find_weight=기록이 없어 무게 찾기' },
@@ -234,6 +235,7 @@ export async function planToday({ apiKey, profile, day, entries, feeling, deload
   const today = new Date();
   const data = entries.map(({ ex, history, engine }) => ({
     id: ex.id, exercise: exInfo(ex), type: ex.type === 'isolation' ? '단관절' : '다관절',
+    ...(ex._part ? { part: ex._part, goal: GOALS[ex._goal]?.label } : {}),
     prescription: `${ex.sets}세트 × ${ex.repMin}–${ex.repMax}회, 목표 RPE ${ex.rpe}, 증량 단위 ${ex.inc}kg`,
     failStreak: ex.failStreak || 0,
     engine: engine.weight == null ? '기록 없음(무게 찾기)' : `${engine.weight}kg, ${engine.label}${ex.estimated ? ' (AI 추정 시작 무게, 아직 해 본 적 없음)' : ''}`,
@@ -244,7 +246,7 @@ export async function planToday({ apiKey, profile, day, entries, feeling, deload
   }));
   const prompt = `${profileText(profile)}
 
-오늘 운동: ${dayInfo(day, profile)}
+오늘 운동: ${day.label || dayInfo(day, profile)}
 오늘 컨디션: ${feeling || '말하지 않음'}${deload ? '\n이번 주는 디로드(세트 절반, RPE 6 정도로 가볍게) 중입니다.' : ''}
 
 종목별 처방과 지난 기록(history는 최신순, daysAgo = 며칠 전):
@@ -262,6 +264,7 @@ history가 없고 weight가 'AI 추정'인 종목은 그 추정 무게로 시작
 6. engine은 앱의 규칙 엔진 계산이니 참고하고, 다르게 판단하면 reason에 이유를 쓰세요.
 7. 무게는 기구에서 실제로 맞출 수 있는 값으로: 핀 꽂는 머신·케이블은 그 종목의 증량 단위 배수(핀 한 칸 무게와 추가판이 적혀 있으면 '맞출 수 있는 무게' 중에서만), 원판 머신(해머 스트렝스 등)은 한쪽 무게로, 한쪽에 원판 조합으로 맞출 수 있는 값(보통 2.5kg 단위), 덤벨은 있는 무게(보통 1~2kg 단위). 메모에 '한 팔 기준' 등이 있으면 그 기준을 따르세요.
 8. 머신은 한 단계 올릴 때 무게 차이가 비율로 큰 경우가 많습니다(예: 20kg에서 25kg). 그럴 땐 증량하면서 목표 횟수를 범위 하한 쪽으로 낮춰 주세요.
+11. 부위를 여러 개 같이 하는 날은 1회 운동 시간(약 ${profile.minutes || 60}분) 안에 끝나도록 종목별 세트 수를 줄이세요(최소 2세트). 세트 사이 휴식도 시간 계산에 넣으세요.
 10. order: 오늘 할 순서를 정하세요. 운동일 목표, 큰 근육·다관절 먼저, 같은 근육을 쓰는 종목 배치, 오늘 컨디션을 고려해 자유롭게 바꿔도 됩니다. 모든 exerciseId를 한 번씩 넣으세요.
 9. 웜업 세트는 앱이 작업 무게에 맞춰 자동으로 넣습니다. weightKg·sets·targetReps는 작업 세트만 정하세요. history도 작업 세트만 보여 줍니다.`;
   return ask({ apiKey, schema: TODAY_SCHEMA, prompt, effort: 'low' });
@@ -339,4 +342,57 @@ ${JSON.stringify(data)}
   for (const o of out.order) if (ids.has(o.exerciseId) && !seen.has(o.exerciseId)) { seen.add(o.exerciseId); order.push(o); }
   for (const e of day.exercises) if (!seen.has(e.id)) order.push({ exerciseId: e.id, reason: '' });
   return { note: out.note, order };
+}
+
+/* ----- 새 프로그램 추천: 오늘 고른 부위로 헬스장 기구 목록에서 종목·순서·무게·횟수·휴식을 정함 ----- */
+const RECOMMEND_SCHEMA = (partNames) => ({
+  type: 'object',
+  additionalProperties: false,
+  required: ['note', 'exercises'],
+  properties: {
+    note: { type: 'string', description: '오늘 프로그램을 이렇게 짠 이유 한두 문장' },
+    exercises: {
+      type: 'array',
+      description: '오늘 할 순서대로',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['existingId', 'name', 'part', 'type', 'equipment', 'verdict', 'weightKg', 'sets', 'targetReps', 'restSec', 'incrementKg', 'reason'],
+        properties: {
+          existingId: { type: 'string', description: '알고 있는 종목이면 그 id, 처음 하는 종목이면 빈 문자열' },
+          name: { type: 'string', description: '헬스장 기구 목록의 이름 그대로 (프리웨이트는 "덤벨 루마니안 데드리프트"처럼 종목 이름)' },
+          part: { type: 'string', enum: partNames },
+          type: { type: 'string', enum: ['compound', 'isolation'] },
+          equipment: { type: 'string', enum: Object.keys(EQUIPMENT), description: '해머 스트렝스 등 원판 끼우는 머신은 plate, 핀 꽂는 머신은 machine' },
+          verdict: { type: 'string', enum: ['increase', 'same_again', 'more_reps', 'decrease', 'find_weight'] },
+          weightKg: { type: 'number', description: '오늘 작업 세트 무게. 원판 머신은 한쪽 무게. 처음이라 짐작이 안 되면 0' },
+          sets: { type: 'integer' },
+          targetReps: { type: 'integer', description: '세트마다 할 정확한 횟수' },
+          restSec: { type: 'integer' },
+          incrementKg: { type: 'number', description: '이 기구의 한 단계 증량 (원판 머신은 한쪽 2.5)' },
+          reason: { type: 'string', description: '이 종목·무게·횟수로 정한 이유 한 문장' },
+        },
+      },
+    },
+  },
+});
+
+export async function recommendSession({ apiKey, profile, parts, pool, feeling, request, deload }) {
+  const prompt = `${profileText(profile)}
+
+오늘 할 부위: ${parts.map((p) => `${p.name}(목표: ${p.goal}${p.memo ? `, ${p.memo}` : ''})`).join(', ')}
+오늘 컨디션: ${feeling || '말하지 않음'}${deload ? '\n이번 주는 디로드(세트 절반, 가볍게) 중입니다.' : ''}${request ? `\n오늘 요청: ${request}` : ''}
+
+이 사람이 해 본 종목(id, 지금 무게, 최근 기록 — 기록은 작업 세트만, 무게×횟수(느낌)):
+${JSON.stringify(pool)}
+
+오늘 운동 프로그램을 새로 짜 주세요. 당신은 이 사람의 퍼스널 트레이너입니다.
+- 종목은 '다니는 헬스장에 있는 기구·머신' 목록과 해 본 종목 안에서만 고르세요. 목록에 덤벨·바벨·케틀벨·스미스머신이 있으면 그 기구로 하는 종목도 됩니다.
+- 부위마다 목표에 맞게: 근력은 다관절 위주로 횟수 낮게(5~8), 근비대는 8~15. 부위마다 다관절을 먼저.
+- 1회 운동 시간(약 ${profile.minutes || 60}분) 안에 끝나도록: 부위 1개면 4~6종목, 2개면 부위당 3~4종목, 3개 이상이면 부위당 2~3종목.
+- 해 본 종목이면 existingId에 그 id를 넣고, 기록과 느낌을 보고 무게·횟수를 정하세요(적당으로 다 채웠으면 횟수 +1 또는 증량, 힘듦이 많았으면 유지·감량).
+- 처음 하는 종목은 existingId를 빈 문자열로, weightKg는 체중·비슷한 종목 기록으로 보수적으로 추정(모르면 0), verdict는 find_weight.
+- 배열 순서가 오늘 할 순서입니다. 같은 근육을 연달아 지치게 하지 않게, 큰 근육·다관절 먼저.
+- targetReps는 정확한 숫자, restSec는 종목에 맞게.`;
+  return ask({ apiKey, schema: RECOMMEND_SCHEMA(parts.map((p) => p.name)), prompt, effort: 'medium' });
 }

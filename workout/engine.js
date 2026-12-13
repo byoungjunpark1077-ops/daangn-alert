@@ -102,7 +102,7 @@ const LIB = Object.fromEntries(LIBRARY.map((e) => [e.id, e]));
 const M = (name, type, eq, inc, o) => ({ custom: { name, type, eq, inc }, o });
 export const SPLITS = [
   {
-    id: 'my-machine', label: '내 머신 루틴: 하체 / 등 / 가슴+어깨', desc: '주 3회 · 지금 하는 종목과 무게로 시작 · 하체는 근력, 상체는 근비대', days: [
+    id: 'my-machine', label: '내 머신 루틴: 하체 / 등 / 가슴 / 어깨', desc: '날마다 부위를 골라서 · 지금 하는 종목과 무게로 시작 · 하체는 근력, 상체는 근비대', days: [
       { name: '하체', goal: 'strength', memo: '근력 향상 + 하체를 잘 쓰기', ex: [
         M('레그 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 80 }),
         M('리버스 브이 스쿼트', 'compound', 'plate', 2.5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 45 }),
@@ -116,10 +116,12 @@ export const SPLITS = [
         M('해머 스트렝스 MTS 원 암 로우', 'compound', 'machine', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 35, memo: '한 팔 기준' }),
         M('해머 스트렝스 원 암 와이드 풀다운', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 30, memo: '한 팔 기준' }),
       ] },
-      { name: '가슴+어깨', goal: 'hypertrophy', memo: '', ex: [
+      { name: '가슴', goal: 'hypertrophy', memo: '', ex: [
         M('해머 벤치 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 40 }),
         M('해머 스트렝스 인클라인 체스트 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20 }),
         M('펙 플라이 머신', 'isolation', 'machine', 7, { sets: 4, repMin: 10, repMax: 15, rest: 75, weight: 26, memo: '해머 스트렝스 핀 머신', stack: 7, addOn: 2 }),
+      ] },
+      { name: '어깨', goal: 'hypertrophy', memo: '', ex: [
         M('해머 스트렝스 숄더 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20 }),
         M('벤트 오버 레터럴 레이즈 머신', 'isolation', 'machine', 2.5, { sets: 4, repMin: 10, repMax: 15, rest: 60, weight: 10 }),
       ] },
@@ -383,6 +385,16 @@ function decideCore(ex, sets, opts = {}) {
 
   // 2) 모든 세트에서 목표 상한 횟수를 채움 → 증량
   if (allTop) {
+    // 범위 상한보다 훨씬 많이 했으면(3회 이상 초과) 한 단계가 아니라 상한 횟수에 맞는 무게로 크게 올림
+    const minReps = Math.min(...done.map((s) => Number(s.reps)));
+    if ((rpe == null || rpe <= target) && minReps >= ex.repMax + 3 && w > 0) {
+      const est = floorWeight(ex, w * (1 + minReps / 30) / (1 + ex.repMax / 30));
+      const next = Math.max(est, stepUp(ex, w, 1));
+      return {
+        action: 'up2', nextWeight: next, failStreak: 0,
+        reason: `${ex.repMax}회 목표인데 ${minReps}회씩 했어요. ${fmt(next)}로 크게 올리고 ${ex.repMin}회부터 해요.`,
+      };
+    }
     if (rpe == null || rpe <= target) {
       const big = rpe != null && rpe <= target - 2;
       const next = stepUp(ex, w, big ? 2 : 1);

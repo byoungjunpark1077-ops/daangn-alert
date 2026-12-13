@@ -247,3 +247,18 @@ legend { font-weight: 700; margin-bottom: 8px; font-size: 15px; }
 .plan-row .w small { display: block; font-size: 11px; font-weight: 500; color: var(--ink2); text-align: right; }
 details.more { margin-top: 14px; }
 details.more summary { cursor: pointer; color: var(--accent); font-size: 14px; padding: 6px 0; }
+
+/* 오늘 흐름: 시작 → 부위 → 프로그램 → 운동 */
+.btn.huge { width: 100%; padding: 26px 15px; font-size: 21px; font-weight: 800; margin: 4px 0 14px; border-radius: 18px; }
+.part-last { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 8px; margin: 6px 0; }
+.part-last div { background: var(--bg); border-radius: 10px; padding: 8px 10px; }
+.part-last b { display: block; }
+.part-last small { color: var(--ink2); font-size: 12px; }
+.day-pick.parts button { padding: 18px 14px; }
+.day-pick.parts button b { font-size: 19px; }
+.choice small { display: block; margin-top: 4px; color: var(--ink2); line-height: 1.45; }
+.choice b { font-size: 17px; }
+.choice textarea { margin: 10px 0 8px; }
+.card.choice.disabled { opacity: .6; }
+.notice.done-all { background: var(--up-soft, var(--accent-soft)); font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+label.checkline.card { display: flex; gap: 8px; align-items: center; }
