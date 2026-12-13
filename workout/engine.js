@@ -30,8 +30,17 @@ export const LEVELS = {
   advanced: { label: '고급', desc: '2년 이상, 증량이 느려짐', deloadEvery: 5, setDelta: 0, rpeDelta: 0.5 },
 };
 
-// 장비별 기본 증량 단위(kg)
-const STEP = { barbell: 2.5, dumbbell: 2, machine: 5, cable: 2.5, bodyweight: 2.5 };
+// 장비: 이름과 기본 증량 단위(kg)
+export const EQUIPMENT = {
+  barbell: { label: '바벨', step: 2.5 },
+  dumbbell: { label: '덤벨', step: 2 },
+  machine: { label: '머신', step: 5 },
+  cable: { label: '케이블', step: 2.5 },
+  smith: { label: '스미스머신', step: 2.5 },
+  bodyweight: { label: '맨몸(+중량)', step: 2.5 },
+  other: { label: '기타', step: 2.5 },
+};
+const STEP = Object.fromEntries(Object.entries(EQUIPMENT).map(([k, v]) => [k, v.step]));
 
 // type: compound(다관절) / isolation(단관절), body: upper / lower
 export const LIBRARY = [
@@ -44,6 +53,10 @@ export const LIBRARY = [
   { id: 'legext', name: '레그 익스텐션', type: 'isolation', body: 'lower', eq: 'machine', inc: 5 },
   { id: 'legcurl', name: '라잉 레그컬', type: 'isolation', body: 'lower', eq: 'machine', inc: 5 },
   { id: 'calf', name: '스탠딩 카프 레이즈', type: 'isolation', body: 'lower', eq: 'machine', inc: 5 },
+  { id: 'smithsquat', name: '스미스 스쿼트', type: 'compound', body: 'lower', eq: 'smith', inc: 5 },
+  { id: 'hacksquat', name: '핵 스쿼트', type: 'compound', body: 'lower', eq: 'machine', inc: 5 },
+  { id: 'lunge', name: '덤벨 워킹 런지', type: 'compound', body: 'lower', eq: 'dumbbell', inc: 2 },
+  { id: 'stepup', name: '덤벨 스텝업', type: 'compound', body: 'lower', eq: 'dumbbell', inc: 2 },
   { id: 'bench', name: '바벨 벤치프레스', type: 'compound', body: 'upper', eq: 'barbell', inc: 2.5 },
   { id: 'incdb', name: '인클라인 덤벨 프레스', type: 'compound', body: 'upper', eq: 'dumbbell', inc: 2 },
   { id: 'ohp', name: '오버헤드 프레스', type: 'compound', body: 'upper', eq: 'barbell', inc: 2.5 },
@@ -54,6 +67,10 @@ export const LIBRARY = [
   { id: 'cablerow', name: '시티드 케이블 로우', type: 'compound', body: 'upper', eq: 'cable', inc: 5 },
   { id: 'dbrow', name: '원암 덤벨 로우', type: 'compound', body: 'upper', eq: 'dumbbell', inc: 2 },
   { id: 'pullup', name: '풀업(중량)', type: 'compound', body: 'upper', eq: 'bodyweight', inc: 2.5 },
+  { id: 'tbarrow', name: 'T바 로우', type: 'compound', body: 'upper', eq: 'machine', inc: 5 },
+  { id: 'straightarm', name: '스트레이트 암 풀다운', type: 'isolation', body: 'upper', eq: 'cable', inc: 2.5 },
+  { id: 'shoulderpressm', name: '숄더 프레스 머신', type: 'compound', body: 'upper', eq: 'machine', inc: 5 },
+  { id: 'pecdeck', name: '펙덱 플라이', type: 'isolation', body: 'upper', eq: 'machine', inc: 5 },
   { id: 'lateral', name: '사이드 레터럴 레이즈', type: 'isolation', body: 'upper', eq: 'dumbbell', inc: 1 },
   { id: 'fly', name: '케이블 플라이', type: 'isolation', body: 'upper', eq: 'cable', inc: 2.5 },
   { id: 'facepull', name: '페이스 풀', type: 'isolation', body: 'upper', eq: 'cable', inc: 2.5 },
@@ -66,6 +83,18 @@ export const LIBRARY = [
 ];
 
 const LIB = Object.fromEntries(LIBRARY.map((e) => [e.id, e]));
+
+// 운동일마다 목표를 따로 정한 분할 (goal이 null이면 기본 목표)
+export const SPLITS = [
+  {
+    id: 'legs-back-chest', label: '하체 / 등 / 가슴+어깨', desc: '주 3회 · 하체는 근력, 상체는 근비대', days: [
+      { name: '하체', goal: 'strength', memo: '근력 향상 + 하체를 잘 쓰기 (한 다리 운동 포함)',
+        ex: ['squat', ['rdl', { sets: 3, repMin: 5, repMax: 8, rest: 150 }], ['bss', { sets: 3, repMin: 6, repMax: 10, rest: 90 }], ['legcurl', { repMin: 8, repMax: 12 }], ['calf', { repMin: 8, repMax: 12 }]] },
+      { name: '등', goal: 'hypertrophy', memo: '', ex: ['latpull', 'row', ['cablerow', { sets: 3 }], ['dbrow', { sets: 3 }], 'straightarm'] },
+      { name: '가슴+어깨', goal: 'hypertrophy', memo: '', ex: ['bench', 'incdb', 'dbshoulder', 'fly', 'lateral', 'reardelt'] },
+    ],
+  },
+];
 
 const TEMPLATES = {
   2: [
@@ -117,11 +146,14 @@ export function prescription(goal, level, type) {
   return p;
 }
 
-export function makeExercise(libOrCustom, profile, overrides = {}) {
+export const dayGoal = (day, profile) => (day && GOALS[day.goal] ? day.goal : profile.goal);
+
+// goal: 운동일 목표(없으면 기본 목표)
+export function makeExercise(libOrCustom, profile, overrides = {}, goal = profile.goal) {
   const base = typeof libOrCustom === 'string' ? LIB[libOrCustom] : libOrCustom;
   const type = base.type === 'isolation' ? 'isolation' : 'compound';
-  const p = prescription(profile.goal, profile.level, type);
-  const eq = base.eq || 'machine';
+  const p = prescription(goal, profile.level, type);
+  const eq = EQUIPMENT[base.eq] ? base.eq : 'machine';
   return {
     id: uid(),
     libId: base.id || null,
@@ -131,14 +163,25 @@ export function makeExercise(libOrCustom, profile, overrides = {}) {
     inc: base.inc || STEP[eq] || 2.5,
     weight: null, // 처음엔 비워 두고 첫 운동에서 맞춤
     failStreak: 0,
+    memo: '',
     ...overrides,
   };
 }
 
-export function templateProgram(profile) {
+export function templateProgram(profile, splitId) {
+  const split = SPLITS.find((x) => x.id === splitId);
+  if (split) {
+    return {
+      id: uid(), name: split.label, source: 'template', createdAt: new Date().toISOString(), notes: '',
+      days: split.days.map((d) => ({
+        id: uid(), name: d.name, goal: d.goal, memo: d.memo,
+        exercises: d.ex.map((x) => (Array.isArray(x) ? makeExercise(x[0], profile, x[1], d.goal) : makeExercise(x, profile, {}, d.goal))),
+      })),
+    };
+  }
   const n = Math.min(6, Math.max(2, Number(profile.days) || 3));
   const days = TEMPLATES[n].map((d) => ({
-    id: uid(), name: d.name, exercises: d.ex.map((id) => makeExercise(id, profile)),
+    id: uid(), name: d.name, goal: profile.goal, memo: '', exercises: d.ex.map((id) => makeExercise(id, profile)),
   }));
   return {
     id: uid(), name: `${GOALS[profile.goal]?.label || ''} 주 ${n}회 ${n <= 3 ? '전신' : n === 4 ? '상하체 분할' : '분할'} 프로그램`,

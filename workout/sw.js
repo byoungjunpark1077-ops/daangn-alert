@@ -1,5 +1,5 @@
 /* 운동 코치 서비스 워커: 오프라인 실행. API 요청(api.anthropic.com)은 건드리지 않음 */
-const CACHE = 'workout-coach-v1';
+const CACHE = 'workout-coach-v2';
 const SHELL = [
   './', 'index.html', 'app.css', 'app.js', 'engine.js', 'ai.js', 'manifest.webmanifest',
   'vendor/anthropic-sdk.mjs', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

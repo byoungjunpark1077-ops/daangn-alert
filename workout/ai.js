@@ -2,7 +2,7 @@
 // API 키는 이 기기의 브라우저 저장소에만 있고, Anthropic API로만 보냅니다.
 // SDK는 필요할 때만 불러옵니다(오프라인에서도 앱 나머지는 그대로 동작).
 
-import { GOALS, LEVELS } from './engine.js';
+import { GOALS, LEVELS, EQUIPMENT, dayGoal } from './engine.js';
 
 const MODEL = 'claude-opus-5-5';
 
@@ -30,9 +30,10 @@ const PROGRAM_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['name', 'exercises'],
+        required: ['name', 'goal', 'exercises'],
         properties: {
           name: { type: 'string', description: '예: 상체 A, 하체, 밀기' },
+          goal: { type: 'string', enum: Object.keys(GOALS), description: '이 운동일의 목표' },
           exercises: {
             type: 'array',
             items: {
@@ -42,7 +43,7 @@ const PROGRAM_SCHEMA = {
               properties: {
                 name: { type: 'string', description: '한국 헬스장에서 흔히 쓰는 종목 이름' },
                 type: { type: 'string', enum: ['compound', 'isolation'] },
-                equipment: { type: 'string', enum: ['barbell', 'dumbbell', 'machine', 'cable', 'bodyweight'] },
+                equipment: { type: 'string', enum: Object.keys(EQUIPMENT) },
                 sets: { type: 'integer', description: '작업 세트 수 (1~8)' },
                 repMin: { type: 'integer', description: '목표 횟수 범위 하한' },
                 repMax: { type: 'integer', description: '목표 횟수 범위 상한. 모든 세트에서 채우면 증량' },
@@ -85,6 +86,31 @@ const REVIEW_SCHEMA = {
   },
 };
 
+const TODAY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['note', 'exercises'],
+  properties: {
+    note: { type: 'string', description: '오늘 운동 전체에 대한 한두 문장' },
+    exercises: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['exerciseId', 'verdict', 'weightKg', 'targetReps', 'reason'],
+        properties: {
+          exerciseId: { type: 'string', description: '입력 JSON의 id 그대로' },
+          verdict: { type: 'string', enum: ['increase', 'same_again', 'more_reps', 'decrease', 'find_weight'],
+            description: 'increase=증량, same_again=같은 무게 한 번 더, more_reps=같은 무게로 횟수 늘리기, decrease=감량, find_weight=기록이 없어 무게 찾기' },
+          weightKg: { type: 'number', description: '오늘 작업 세트 무게(kg). find_weight면 0' },
+          targetReps: { type: 'integer', description: '세트당 목표 횟수' },
+          reason: { type: 'string', description: '판단 근거 한 문장 (지난 기록 숫자를 들어서)' },
+        },
+      },
+    },
+  },
+};
+
 export function friendlyError(err, Anthropic) {
   if (Anthropic) {
     if (err instanceof Anthropic.AuthenticationError) return 'API 키가 올바르지 않아요. 설정에서 키를 다시 확인해 주세요.';
@@ -121,7 +147,7 @@ async function ask({ apiKey, schema, prompt, effort }) {
 
 function profileText(p) {
   return [
-    `목표: ${GOALS[p.goal]?.label} (${GOALS[p.goal]?.desc})`,
+    `기본 목표: ${GOALS[p.goal]?.label} (운동일마다 목표가 따로 있으면 그것을 따름)`,
     `수준: ${LEVELS[p.level]?.label} (${LEVELS[p.level]?.desc})`,
     `주당 운동 횟수: ${p.days}회, 1회 운동 시간: 약 ${p.minutes || 60}분`,
     p.sex ? `성별: ${p.sex}` : '',
@@ -131,13 +157,21 @@ function profileText(p) {
   ].filter(Boolean).join('\n');
 }
 
-export async function generateProgram({ apiKey, profile, request }) {
+const exInfo = (e) => `${e.name} [${EQUIPMENT[e.eq]?.label || e.eq}${e.memo ? `, 메모: ${e.memo}` : ''}]`;
+const dayInfo = (d, profile) => `${d.name} (목표: ${GOALS[dayGoal(d, profile)].label}${d.memo ? `, ${d.memo}` : ''})`;
+
+export async function generateProgram({ apiKey, profile, request, program }) {
+  const keep = program?.days?.length
+    ? `\n지금 쓰는 운동일 구성(이 이름·목표·순서를 유지하고 종목만 새로 짜 주세요):\n${program.days.map((d) => `- ${dayInfo(d, profile)}`).join('\n')}\n`
+    : '';
+  const days = program?.days?.length || profile.days;
   const prompt = `아래 사람에게 맞는 헬스장 웨이트 프로그램을 짜 주세요.
 
 ${profileText(profile)}
-${request ? `\n추가 요청: ${request}\n` : ''}
+${keep}${request ? `\n추가 요청: ${request}\n` : ''}
 조건:
-- 운동일은 정확히 ${profile.days}개, 하루 종목은 4~7개, 정해진 시간 안에 끝나도록.
+- 운동일은 정확히 ${days}개, 하루 종목은 4~7개, 정해진 시간 안에 끝나도록.
+- 운동일마다 goal을 정하고, 세트·횟수·RPE는 그 운동일 목표에 맞게.
 - 각 종목의 sets, repMin~repMax, rpe, restSec는 목표에 맞게. 다관절 종목을 앞에 배치.
 - incrementKg는 바벨 상체 2.5, 바벨 하체 5, 덤벨 1~2, 머신 5 정도를 기준으로 종목에 맞게.
 - startWeightKg는 체중·알고 있는 무게로 목표 RPE에 맞을 만한 값을 보수적으로 추정하고, 근거가 없으면 0.`;
@@ -146,9 +180,9 @@ ${request ? `\n추가 요청: ${request}\n` : ''}
 
 export async function reviewTraining({ apiKey, profile, program, sessions, question }) {
   const prog = program.days.map((d) => ({
-    day: d.name,
+    day: d.name, goal: GOALS[dayGoal(d, profile)].label, memo: d.memo || undefined,
     exercises: d.exercises.map((e) => ({
-      id: e.id, name: e.name, type: e.type, sets: e.sets, repMin: e.repMin, repMax: e.repMax,
+      id: e.id, name: e.name, equipment: EQUIPMENT[e.eq]?.label || e.eq, memo: e.memo || undefined, type: e.type, sets: e.sets, repMin: e.repMin, repMax: e.repMax,
       rpe: e.rpe, weight: e.weight, inc: e.inc, rest: e.rest, failStreak: e.failStreak || 0,
     })),
   }));
@@ -172,4 +206,40 @@ ${JSON.stringify(hist)}
 이 기록을 검토해서, 엔진 판단에 더해 바꾸면 좋은 처방(무게·세트·횟수 범위·RPE·증량 단위·휴식)이 있으면 adjustments에 넣어 주세요.
 exerciseId는 위 JSON의 id를 그대로 쓰세요.${question ? `\n\n사용자 질문: ${question}` : ''}`;
   return ask({ apiKey, schema: REVIEW_SCHEMA, prompt, effort: 'medium' });
+}
+
+/**
+ * 운동 시작 때: 오늘 고른 운동일의 종목마다 지난 기록을 보고 증량/유지를 판단
+ * entries: [{ ex(프로그램 종목), history: [{date, sets:[{w,reps,rpe,done}], action}], engine: {weight, label, reason} }]
+ */
+export async function planToday({ apiKey, profile, day, entries, feeling, deload }) {
+  const today = new Date();
+  const data = entries.map(({ ex, history, engine }) => ({
+    id: ex.id, exercise: exInfo(ex), type: ex.type === 'isolation' ? '단관절' : '다관절',
+    prescription: `${ex.sets}세트 × ${ex.repMin}–${ex.repMax}회, 목표 RPE ${ex.rpe}, 증량 단위 ${ex.inc}kg`,
+    failStreak: ex.failStreak || 0,
+    engine: engine.weight == null ? '기록 없음(무게 찾기)' : `${engine.weight}kg, ${engine.label}`,
+    history: history.slice(0, 4).map((h) => ({
+      daysAgo: Math.round((today - new Date(h.date)) / 86400000),
+      sets: h.sets.filter((x) => x.done).map((x) => `${x.w}kg×${x.reps}${x.rpe ? `@${x.rpe}` : ''}`).join(', '),
+    })),
+  }));
+  const prompt = `${profileText(profile)}
+
+오늘 운동: ${dayInfo(day, profile)}
+오늘 컨디션: ${feeling || '말하지 않음'}${deload ? '\n이번 주는 디로드(세트 절반, RPE 6 정도로 가볍게) 중입니다.' : ''}
+
+종목별 처방과 지난 기록(history는 최신순, daysAgo = 며칠 전):
+${JSON.stringify(data)}
+
+종목마다 오늘 무게와 목표 횟수를 정하고 증량 여부를 판단해 주세요.
+기준:
+1. 지난번에 모든 세트에서 횟수 상한을 목표 RPE 이하로 채웠으면 증량 단위만큼 증량. RPE가 목표보다 2 이상 낮았으면 두 단계까지 가능.
+2. 상한은 채웠지만 RPE가 목표보다 높았으면 같은 무게 한 번 더.
+3. 범위 안이면 같은 무게로 세트당 1회 더(more_reps).
+4. 하한을 못 채운 세트가 절반 이상인 게 두 번 연속이면 약 10% 감량.
+5. 마지막 운동이 10일 이상 전이거나, 컨디션이 피곤하거나 아픈 곳이 있으면 증량하지 말고 유지 또는 5~10% 낮게. 아픈 곳이 있으면 그 부위 종목은 가볍게 하라고 하세요.
+6. engine은 앱의 규칙 엔진 계산이니 참고하고, 다르게 판단하면 reason에 이유를 쓰세요.
+7. 무게는 장비에서 실제로 맞출 수 있는 단위로(바벨·스미스 2.5kg, 덤벨 1~2kg, 머신·케이블은 증량 단위).`;
+  return ask({ apiKey, schema: TODAY_SCHEMA, prompt, effort: 'low' });
 }
