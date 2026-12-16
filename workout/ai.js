@@ -241,6 +241,7 @@ export async function planToday({ apiKey, profile, day, entries, feeling, deload
     ...(ex._part ? { part: ex._part, goal: GOALS[ex._goal]?.label } : {}),
     prescription: `${ex.sets}세트 × ${ex.repMin}–${ex.repMax}회, 목표 RPE ${ex.rpe}, 증량 단위 ${ex.inc}kg`,
     failStreak: ex.failStreak || 0,
+    ...(ex._lastSets ? { lastSets: ex._lastSets } : {}),
     engine: engine.weight == null ? '기록 없음(무게 찾기)' : `${engine.weight}kg, ${engine.label}${ex.estimated ? ' (AI 추정 시작 무게, 아직 해 본 적 없음)' : ''}`,
     history: history.slice(0, 4).map((h) => ({
       daysAgo: Math.round((today - new Date(h.date)) / 86400000),
@@ -267,7 +268,7 @@ history가 없고 weight가 'AI 추정'인 종목은 그 추정 무게로 시작
 6. engine은 앱의 규칙 엔진 계산이니 참고하고, 다르게 판단하면 reason에 이유를 쓰세요.
 7. 무게는 기구에서 실제로 맞출 수 있는 값으로: 핀 꽂는 머신·케이블은 그 종목의 증량 단위 배수(핀 한 칸 무게와 추가판이 적혀 있으면 '맞출 수 있는 무게' 중에서만), 원판 머신(해머 스트렝스 등)은 한쪽 무게로, 한쪽에 원판 조합으로 맞출 수 있는 값(보통 2.5kg 단위), 덤벨은 있는 무게(보통 1~2kg 단위). 메모에 '한 팔 기준' 등이 있으면 그 기준을 따르세요.
 8. 머신은 한 단계 올릴 때 무게 차이가 비율로 큰 경우가 많습니다(예: 20kg에서 25kg). 그럴 땐 증량하면서 목표 횟수를 범위 하한 쪽으로 낮춰 주세요.
-11. 부위를 여러 개 같이 하는 날은 1회 운동 시간(약 ${profile.minutes || 60}분) 안에 끝나도록 종목별 세트 수를 줄이세요(최소 2세트). 세트 사이 휴식도 시간 계산에 넣으세요.
+11. 세트 수는 지난번에 한 세트 수(lastSets, 없으면 처방 세트 수) 그대로가 기본입니다. 사용자가 '지난번 운동 그대로'를 골랐으니 시간이나 부위 개수 때문에 줄이지 마세요. 디로드이거나, 메모·컨디션에 아픈 곳·심한 피로가 있을 때처럼 분명한 이유가 있을 때만 바꾸고, 바꿨으면 reason에 왜 바꿨는지 꼭 쓰세요.
 10. order: 오늘 할 순서를 정하세요. 운동일 목표, 큰 근육·다관절 먼저, 같은 근육을 쓰는 종목 배치, 오늘 컨디션을 고려해 자유롭게 바꿔도 됩니다. 모든 exerciseId를 한 번씩 넣으세요.
 9. 웜업 세트는 앱이 작업 무게에 맞춰 자동으로 넣습니다. weightKg·sets·targetReps는 작업 세트만 정하세요. history도 작업 세트만 보여 줍니다.${notesText(notes)}`;
   return ask({ apiKey, schema: TODAY_SCHEMA, prompt, effort: 'low' });

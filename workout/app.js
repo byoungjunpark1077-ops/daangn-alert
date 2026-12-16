@@ -488,7 +488,8 @@ function enginePlan(dayIds, deload) {
     const d = findDay(id); if (!d) continue;
     const last = lastSessionExercises(id);
     // 부위를 여러 개 하면 시간 안에 끝나게 종목당 세트를 줄임 (engineItem)
-    for (const ex0 of (last.length ? last : d.exercises)) items.push(engineItem(ex0, id, dayIds.length, deload));
+    // '지난번 그대로'는 세트 수도 지난번에 한 그대로 (부위를 여러 개 해도 줄이지 않음)
+    for (const ex0 of (last.length ? last : d.exercises)) items.push(engineItem(ex0, id, 1, deload, lastSetCount(ex0.id)));
   }
   return { note: '', items, source: 'engine' };
 }
@@ -497,7 +498,7 @@ const snapFor = (ex, eq, w, inc) => (w > 0 ? (snapWeight({ eq, ...(ex || {}) }, 
 
 async function aiLastPlan(p, f, deload) {
   const label = f.parts.map((id) => { const d = findDay(id); return `${d.name}(${GOALS[dayGoal(d, S.profile)].label}${d.memo ? `, ${d.memo}` : ''})`; }).join(' + ');
-  const entries = p.items.map((it) => { const ex = findEx(it.exId); return { ex: { ...ex, _part: findDay(it.dayId)?.name, _goal: it.goal }, history: historyFor(ex.id), engine: { weight: ex.weight, label: (V[it.key] || V.hold).label } }; });
+  const entries = p.items.map((it) => { const ex = findEx(it.exId); return { ex: { ...ex, _part: findDay(it.dayId)?.name, _goal: it.goal, _lastSets: lastSetCount(ex.id) }, history: historyFor(ex.id), engine: { weight: ex.weight, label: (V[it.key] || V.hold).label } }; });
   const out = await planToday({ apiKey: S.apiKey, profile: S.profile, day: { label, name: label }, entries, feeling: S.state.feeling, deload, notes: notesForAi() });
   for (const r of out.exercises) {
     const it = p.items.find((x) => x.exId === r.exerciseId); if (!it) continue;
@@ -577,8 +578,15 @@ function makeEntry(it, ex0, wu, deload) {
 }
 
 // 규칙 엔진으로 한 종목 처방
-function engineItem(ex0, dayId, nParts, deload) {
-  const d = findDay(dayId); const ex = deload ? deloadPlan(ex0) : ex0; const ev = engineVerdict(ex0);
+// 그 종목을 마지막으로 했을 때 작업 세트 수
+function lastSetCount(exId) {
+  const h = historyFor(exId)[0];
+  return h ? h.sets.filter((x) => x.done && !x.warmup).length || null : null;
+}
+
+function engineItem(ex0, dayId, nParts, deload, lastSets = null) {
+  const d = findDay(dayId); const ex0s = lastSets ? { ...ex0, sets: lastSets } : ex0;
+  const ex = deload ? deloadPlan(ex0s) : ex0s; const ev = engineVerdict(ex0);
   const repsArr = plannedReps(ex, deload);
   return { exId: ex0.id, dayId, goal: dayGoal(d, S.profile), key: deload ? 'hold' : ev.key, weight: ex.weight, reps: repsArr[0], repsArr,
     sets: nParts > 1 ? Math.min(ex.sets, 3) : ex.sets, rest: ex.rest, reason: deload ? '디로드라 같은 무게로 가볍게.' : ev.reason, src: 'engine' };
@@ -1307,7 +1315,7 @@ function viewSettings() {
       <p class="muted small">기록은 이 기기에만 있어요. 폰을 바꾸기 전에 파일로 저장해 두세요.</p>
       <div class="btns"><button class="btn" data-act="export">백업 파일 저장</button><label class="btn">불러오기<input type="file" id="import" accept="application/json,.json" hidden></label></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v19 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v20 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
