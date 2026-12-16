@@ -314,6 +314,7 @@ export async function arrangeDay({ apiKey, profile, day, historyByEx = {} }) {
   const data = day.exercises.map((e) => ({
     id: e.id, name: e.name, memo: e.memo || undefined,
     isNew: !!e.pending,
+    ...(e.pending && e.eqFixed ? { equipment: `${EQUIPMENT[e.eq]?.label || e.eq} (사용자가 정한 기구, 그대로 쓰세요)` } : {}),
     ...(e.pending ? {} : {
       equipment: EQUIPMENT[e.eq]?.label || e.eq, type: e.type === 'isolation' ? '단관절' : '다관절',
       prescription: `${e.sets}세트 × ${e.repMin}–${e.repMax}회, 목표 RPE ${e.rpe}, 휴식 ${e.rest}초, 증량 단위 ${e.inc}kg`,

@@ -99,6 +99,14 @@ function noteModal(title, sub, onSave) {
 }
 const noteLines = (notes, del) => notes.map((n) => `<div class="note-line">📝 ${n.exName && del !== 'ex' ? `<b>${esc(n.exName)}</b> ` : ''}${esc(n.text)}${del ? `<button class="x" data-act="note-del" data-nid="${n.id}" aria-label="메모 삭제">✕</button>` : ''}</div>`).join('');
 
+// 새 종목 넣을 때 기구 고르기 (자동 = 이름으로 짐작)
+const eqSelect = (id) => `<label>기구<select id="${id}"><option value="">자동 (이름으로 짐작)</option>${Object.entries(EQUIPMENT).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}</select></label>`;
+function withEq(g, eq) {
+  // 다시 넣는 종목은 '뺀 종목' 목록에서 지움
+  S.state.removedNames = (S.state.removedNames || []).filter((x) => x !== normName(g.name));
+  return eq && EQUIPMENT[eq] ? { ...g, eq, inc: EQUIPMENT[eq].step, eqFixed: true } : g;
+}
+
 /* ----- 다른 앱에 적어 둔 지난 기록 가져오기 (my-history.js) ----- */
 const normName = (n) => String(n || '').replace(/\(.*?\)/g, '').replace(/[\s+·/]/g, '').toLowerCase();
 const coreName = (n) => normName(n).replace(/^해머스트렝스|^해머/, '');
@@ -558,7 +566,7 @@ async function makePlan(useEngine = false) {
 function materialize(it) {
   if (it.exId && findEx(it.exId)) return findEx(it.exId);
   const ex = makeExercise({ name: it.name, type: it.type, eq: it.eq, inc: it.inc || undefined }, S.profile, {
-    weight: it.weight, estimated: it.weight != null, sets: it.sets, rest: it.rest, memo: /원\s*암/.test(it.name) ? '한 팔 기준' : '' }, it.goal);
+    weight: it.weight, estimated: it.weight != null, sets: it.sets, rest: it.rest, ...(it.eqFixed ? { eqFixed: true } : {}), memo: /원\s*암/.test(it.name) ? '한 팔 기준' : '' }, it.goal);
   if (it.reps < ex.repMin) ex.repMin = it.reps;
   if (it.reps > ex.repMax) ex.repMax = it.reps;
   (S.program.extra ||= []).push(ex); it.exId = ex.id; addToGym([ex.name]);
@@ -680,7 +688,8 @@ function pickExercise(parts, excludeIds, onPick) {
   modal(`<h2>운동 추가</h2>
     ${groups.map((g) => `<h4>${esc(g.name)}</h4><div class="chips wrap">${chips(g.id, g.list) || '<small class="muted">다른 종목이 없어요</small>'}</div>`).join('')}
     ${others.length ? `<details><summary class="muted small">다른 부위 종목</summary>${others.map((d) => `<h4>${esc(d.name)}</h4><div class="chips wrap">${chips(d.id, d.exercises.filter((x) => !excludeIds.includes(x.id)))}</div>`).join('')}</details>` : ''}
-    <label>처음 하는 머신이면 이름을 적어요<input id="add-name" placeholder="예: 해머 스트렝스 로우"></label>
+    <label>처음 하는 운동이면 이름을 적어요<input id="add-name" placeholder="예: 해머 스트렝스 로우, 사이드 레터럴 레이즈"></label>
+    ${eqSelect('add-eq')}
     <div class="btns"><button class="btn" data-close>닫기</button><button class="btn primary" id="add-new">넣기</button></div>`, (m, close) => {
     m.addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-add]'); if (!b) return;
@@ -689,10 +698,10 @@ function pickExercise(parts, excludeIds, onPick) {
     });
     m.querySelector('#add-new').onclick = () => {
       const name = m.querySelector('#add-name').value.trim(); if (!name) return toast('이름을 적어 주세요');
-      const g = guessExercise(name);
+      const g = withEq(guessExercise(name), m.querySelector('#add-eq').value);
       const dayId = parts.find((id) => normName(findDay(id)?.name) === normName(PART_NAMES[regionOf(g)] || '')) || parts[0];
       const goal = dayGoal(findDay(dayId), S.profile); const pr = makeExercise(g, S.profile, {}, goal);
-      onPick({ exId: null, name: g.name, eq: g.eq, type: g.type, inc: g.inc, dayId, goal, key: 'find', weight: null, reps: pr.repMin, sets: pr.sets, rest: pr.rest,
+      onPick({ exId: null, name: g.name, eq: g.eq, eqFixed: g.eqFixed, type: g.type, inc: g.inc, dayId, goal, key: 'find', weight: null, reps: pr.repMin, sets: pr.sets, rest: pr.rest,
         reason: '처음 하는 종목이에요. 적당할 것 같은 무게로 첫 세트를 해 보고 느낌을 누르면 다음 세트부터 맞춰 드려요.', src: 'engine' });
       addToGym([g.name]); close();
     };
@@ -1016,7 +1025,8 @@ function editExercise(di, xi) {
       ['상체 다관절', (e) => e.body === 'upper' && e.type === 'compound'], ['상체 단관절', (e) => e.body === 'upper' && e.type === 'isolation']];
     modal(`<h2>${esc(day.name)}에 종목 추가</h2>
       <p class="muted small">이름만 적으면 ${S.apiKey ? '✨ AI 트레이너가 기구·세트·횟수·시작 무게·순서를 정해 줘요' : '이름으로 기구를 짐작하고 목표에 맞는 기본 처방을 넣어요 (AI 키를 넣으면 AI가 정해 줘요)'}. 여러 개는 한 줄에 하나씩.</p>
-      <label>종목 이름<textarea id="c-names" rows="3" placeholder="예:\n해머 스트렝스 체스트 프레스\n케이블 크로스오버"></textarea></label>
+      <label>종목 이름<textarea id="c-names" rows="3" placeholder="예:\n해머 스트렝스 체스트 프레스\n사이드 레터럴 레이즈"></textarea></label>
+      ${eqSelect('c-eq')}
       <button class="btn primary big" id="custom-add">추가</button>
       <details class="more"><summary>목록에서 고르기</summary>
       ${groups.map(([g, fn]) => `<p class="small muted">${g}</p><div class="chips wrap">${LIBRARY.filter(fn).map((e) => `<button class="chip" data-lib="${e.name}">${esc(e.name)}</button>`).join('')}</div>`).join('')}
@@ -1032,8 +1042,8 @@ function editExercise(di, xi) {
         if (!names.length) return toast('종목 이름을 적어 주세요');
         addToGym(names);
         for (const name of names) {
-          const g = guessExercise(name);
-          day.exercises.push(makeExercise(g, S.profile, { pending: !!S.apiKey, addedAt: new Date().toISOString(), memo: /원\s*암/.test(name) ? '한 팔 기준' : '' }, goal));
+          const g = withEq(guessExercise(name), m.querySelector('#c-eq').value);
+          day.exercises.push(makeExercise(g, S.profile, { pending: !!S.apiKey, ...(g.eqFixed ? { eqFixed: true } : {}), addedAt: new Date().toISOString(), memo: /원\s*암/.test(name) ? '한 팔 기준' : '' }, goal));
         }
         persist(); close(); render(); afterAdd(day);
       };
@@ -1120,7 +1130,7 @@ async function reorderDay(dayId) {
         const repMin = clamp(o.repMin, 1, 50, e.repMin);
         const inc = clamp(o.incrementKg, 0.5, 20, e.inc);
         Object.assign(e, {
-          type: o.type === 'isolation' ? 'isolation' : 'compound', eq: EQUIPMENT[o.equipment] ? o.equipment : e.eq,
+          type: o.type === 'isolation' ? 'isolation' : 'compound', eq: !e.eqFixed && EQUIPMENT[o.equipment] ? o.equipment : e.eq,
           sets: clamp(o.sets, 1, 10, e.sets), repMin, repMax: Math.max(repMin, clamp(o.repMax, 1, 60, e.repMax)),
           rpe: roundTo(clamp(o.rpe, 5, 10, e.rpe), 0.5), rest: clamp(o.restSec, 20, 600, e.rest), inc,
           weight: o.startWeightKg > 0 ? roundTo(o.startWeightKg, Math.min(inc, 2.5)) : null,
@@ -1315,7 +1325,7 @@ function viewSettings() {
       <p class="muted small">기록은 이 기기에만 있어요. 폰을 바꾸기 전에 파일로 저장해 두세요.</p>
       <div class="btns"><button class="btn" data-act="export">백업 파일 저장</button><label class="btn">불러오기<input type="file" id="import" accept="application/json,.json" hidden></label></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v20 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v21 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */

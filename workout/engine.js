@@ -34,7 +34,7 @@ export const LEVELS = {
 // 장비: 이름과 기본 증량 단위(kg)
 export const EQUIPMENT = {
   barbell: { label: '바벨', step: 2.5 },
-  dumbbell: { label: '덤벨', step: 2 },
+  dumbbell: { label: '덤벨 · 한 개 무게', step: 2 },
   kettlebell: { label: '케틀벨', step: 4 },
   machine: { label: '머신(핀 꽂는)', step: 5 }, // 핀 한 칸 무게·추가판은 종목마다 stack/addOn으로
   plate: { label: '원판 머신 · 한쪽 무게', step: 2.5, perSide: true }, // 무게는 한쪽에 꽂은 원판 기준
@@ -253,6 +253,7 @@ export function guessExercise(name) {
   let eq = 'machine';
   if (/셀렉|핀머신|시티드(케이블)?로우/i.test(n)) eq = 'machine';
   else if (/덤벨/.test(n)) eq = 'dumbbell';
+  else if (/레터럴레이즈|사이드레이즈|프론트레이즈|해머컬|컨센트레이션컬/.test(n) && !/머신|케이블|해머스트렝스/.test(n)) eq = 'dumbbell';
   else if (/케틀벨/.test(n)) eq = 'kettlebell';
   else if (/바벨|데드리프트|백스쿼트|프론트스쿼트/.test(n)) eq = 'barbell';
   else if (/스미스/.test(n)) eq = 'smith';
