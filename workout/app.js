@@ -1325,7 +1325,7 @@ function viewSettings() {
       <p class="muted small">기록은 이 기기에만 있어요. 폰을 바꾸기 전에 파일로 저장해 두세요.</p>
       <div class="btns"><button class="btn" data-act="export">백업 파일 저장</button><label class="btn">불러오기<input type="file" id="import" accept="application/json,.json" hidden></label></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v23 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v24 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1639,6 +1639,11 @@ if (S.program && !S.state.migHalfRear) {
     for (const x of e.sets) if (!x.done && Number(x.w) > 0 && (Number(x.w) === Number(old) || x.warmup)) x.w = half(x.w);
   }
   S.state.migHalfRear = true; persist();
+}
+// 사용자 기준(12/17): 근비대 다관절은 8~12회 → 예전 기본값 6~10회로 들어간 종목만 바꿈
+if (S.program && !S.state.migReps812) {
+  for (const d of S.program.days) if (dayGoal(d, S.profile) === 'hypertrophy') for (const x of d.exercises) if (x.type !== 'isolation' && x.repMin === 6 && x.repMax === 10) { x.repMin = 8; x.repMax = 12; }
+  S.state.migReps812 = true; persist();
 }
 if (S.state.current) keepAwake(true);
 render();

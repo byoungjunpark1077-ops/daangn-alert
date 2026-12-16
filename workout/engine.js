@@ -10,8 +10,8 @@ export const GOALS = {
   },
   hypertrophy: {
     label: '근비대', desc: '근육 크기. 중간 무게로 충분한 볼륨',
-    compound: { sets: 4, repMin: 6, repMax: 10, rpe: 8, rest: 120 },
-    isolation: { sets: 3, repMin: 10, repMax: 15, rpe: 9, rest: 75 },
+    compound: { sets: 4, repMin: 8, repMax: 12, rpe: 8, rest: 120 }, // 사용자: 근비대는 8~12회
+    isolation: { sets: 3, repMin: 10, repMax: 15, rpe: 9, rest: 75 }, // 레터럴 레이즈 같은 작은 근육은 10~15회
   },
   endurance: {
     label: '근지구력', desc: '가벼운 무게로 오래, 많이',
