@@ -303,7 +303,7 @@ function renderStartChoice() {
     <button class="btn link" id="back-profile">← 목표 다시 고르기</button>
   </div>`;
   app.querySelectorAll('[data-split]').forEach((b) => b.onclick = () => {
-    S.program = templateProgram(S.profile, b.dataset.split || null); S.tab = 'today';
+    S.program = templateProgram(S.profile, b.dataset.split || null); S.tab = 'today'; S.state.migHalfRear = true;
     addToGym(S.program.days.flatMap((d) => d.exercises.map((x) => x.name))); persist(); render();
     if (b.dataset.split === 'my-machine' && !S.state.pastImported) importPast(false);
   });
@@ -1325,7 +1325,7 @@ function viewSettings() {
       <p class="muted small">기록은 이 기기에만 있어요. 폰을 바꾸기 전에 파일로 저장해 두세요.</p>
       <div class="btns"><button class="btn" data-act="export">백업 파일 저장</button><label class="btn">불러오기<input type="file" id="import" accept="application/json,.json" hidden></label></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v22 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v23 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1623,6 +1623,22 @@ if (S.program && !S.state.migEq3) {
   for (const x of [...S.program.days.flatMap((d) => d.exercises), ...(S.program.extra || [])]) if (isIt(x)) { x.eq = 'plate'; x.inc = 2.5; x.stack = null; x.addOn = 0; }
   for (const s of [...S.sessions, ...(S.state.current ? [S.state.current] : [])]) for (const e of s.entries) if (isIt(e)) { e.eq = 'plate'; if (e.plan) { e.plan.inc = 2.5; e.plan.stack = null; e.plan.addOn = 0; } }
   S.state.migEq3 = true; persist();
+}
+// 사용자 확인(12/17): 벤트 오버 레터럴 레이즈 머신 기록 무게는 양쪽 합계였음 → 지금까지 기록·처방을 한 번만 반으로
+if (S.program && !S.state.migHalfRear) {
+  const isIt = (n) => normName(n) === '벤트오버레터럴레이즈머신';
+  const half = (w) => (Number(w) > 0 ? Math.round(Number(w)) / 2 : w);
+  for (const s of S.sessions) for (const e of s.entries) if (isIt(e.name)) for (const x of e.sets) x.w = half(x.w);
+  for (const ex of allExercises()) if (isIt(ex.name) && ex.weight > 0) { ex.weight = half(ex.weight); ex.failStreak = 0; }
+  for (const it of (S.state.flow?.plan?.items || [])) if (isIt(it.name || findEx(it.exId)?.name || '') && it.weight > 0) it.weight = half(it.weight);
+  for (const e of (S.state.current?.entries || [])) {
+    if (!isIt(e.name)) continue;
+    const old = e.ai?.weight ?? e.plan?.weight;
+    if (e.ai?.weight > 0) e.ai.weight = half(e.ai.weight);
+    if (e.plan?.weight > 0) e.plan.weight = half(e.plan.weight);
+    for (const x of e.sets) if (!x.done && Number(x.w) > 0 && (Number(x.w) === Number(old) || x.warmup)) x.w = half(x.w);
+  }
+  S.state.migHalfRear = true; persist();
 }
 if (S.state.current) keepAwake(true);
 render();

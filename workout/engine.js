@@ -123,7 +123,7 @@ export const SPLITS = [
       ] },
       { name: '어깨', goal: 'hypertrophy', memo: '', ex: [
         M('해머 스트렝스 숄더 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 10 }),
-        M('벤트 오버 레터럴 레이즈 머신', 'isolation', 'plate', 2.5, { sets: 4, repMin: 10, repMax: 15, rest: 60, weight: 10 }),
+        M('벤트 오버 레터럴 레이즈 머신', 'isolation', 'plate', 2.5, { sets: 4, repMin: 10, repMax: 15, rest: 60, weight: 5 }),
       ] },
       { name: '이두', goal: 'hypertrophy', memo: '', ex: [] },
       { name: '삼두', goal: 'hypertrophy', memo: '', ex: [] },
