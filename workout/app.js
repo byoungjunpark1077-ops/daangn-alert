@@ -1307,7 +1307,7 @@ function viewSettings() {
       <p class="muted small">기록은 이 기기에만 있어요. 폰을 바꾸기 전에 파일로 저장해 두세요.</p>
       <div class="btns"><button class="btn" data-act="export">백업 파일 저장</button><label class="btn">불러오기<input type="file" id="import" accept="application/json,.json" hidden></label></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v18 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v19 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1574,6 +1574,30 @@ if (S.program && !S.state.migEq2) {
     else if (/^시티드케이블로우$/.test(n)) e.eq = 'machine';
   }
   S.state.migEq2 = true; persist();
+}
+// 사용자 확인(12/16): 12/6 기록의 해머 벤치·인클라인·숄더 프레스 무게는 양쪽 합계였음 → 한 번만 한쪽 무게(반)로
+{
+  const isHalf = (name) => ['해머벤치프레스', '인클라인체스트프레스', '숄더프레스'].includes(normName(name).replace(/^해머스트렝스|^해머(?!벤치)/, ''));
+  const s126 = S.sessions.find((s) => s.id === 'past-2026-12-06');
+  const bench = s126?.entries.find((e) => normName(e.name) === '해머벤치프레스');
+  if (bench && bench.sets.some((x) => !x.warmup && Number(x.w) === 40)) {
+    const half = (w) => (Number(w) > 0 ? Math.round(Number(w) / 2 * 2) / 2 : w);
+    for (const e of s126.entries) if (isHalf(e.name)) for (const x of e.sets) x.w = half(x.w);
+    for (const ex of allExercises()) if (isHalf(ex.name) && ex.weight > 0) { ex.weight = half(ex.weight); ex.failStreak = 0; }
+    // 지금 받아 둔 오늘 프로그램이나 진행 중인 운동도 같이
+    for (const it of (S.state.flow?.plan?.items || [])) {
+      const nm = it.name || findEx(it.exId)?.name || '';
+      if (isHalf(nm) && it.weight > 0) { it.weight = half(it.weight); it.reason = `${it.reason || ''} (지난 기록이 양쪽 합계였던 걸 고쳐서 한쪽 ${it.weight}kg로 바꿨어요)`; }
+    }
+    for (const e of (S.state.current?.entries || [])) {
+      if (!isHalf(e.name)) continue;
+      const old = e.ai?.weight ?? e.plan?.weight;
+      if (e.ai?.weight > 0) e.ai.weight = half(e.ai.weight);
+      if (e.plan?.weight > 0) e.plan.weight = half(e.plan.weight);
+      for (const x of e.sets) if (!x.done && Number(x.w) > 0 && (Number(x.w) === Number(old) || x.warmup)) x.w = half(x.w);
+    }
+    persist();
+  }
 }
 if (S.state.current) keepAwake(true);
 render();
