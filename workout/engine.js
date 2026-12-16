@@ -74,7 +74,7 @@ export const LIBRARY = [
   { id: 'hsrow', name: '해머 스트렝스 원 암 하이 로우', type: 'compound', body: 'upper', eq: 'plate', inc: 2.5 },
   { id: 'hspulldown', name: '해머 스트렝스 원 암 와이드 풀다운', type: 'compound', body: 'upper', eq: 'plate', inc: 2.5 },
   { id: 'mtsrow', name: '해머 스트렝스 MTS 원 암 로우', type: 'compound', body: 'upper', eq: 'plate', inc: 2.5 },
-  { id: 'rearmachine', name: '벤트 오버 레터럴 레이즈 머신', type: 'isolation', body: 'upper', eq: 'machine', inc: 2.5 },
+  { id: 'rearmachine', name: '벤트 오버 레터럴 레이즈 머신', type: 'isolation', body: 'upper', eq: 'plate', inc: 2.5 },
   { id: 'dbshoulder', name: '덤벨 숄더 프레스', type: 'compound', body: 'upper', eq: 'dumbbell', inc: 2 },
   { id: 'row', name: '바벨 로우', type: 'compound', body: 'upper', eq: 'barbell', inc: 2.5 },
   { id: 'latpull', name: '랫 풀다운', type: 'compound', body: 'upper', eq: 'cable', inc: 5 },
@@ -123,7 +123,7 @@ export const SPLITS = [
       ] },
       { name: '어깨', goal: 'hypertrophy', memo: '', ex: [
         M('해머 스트렝스 숄더 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 10 }),
-        M('벤트 오버 레터럴 레이즈 머신', 'isolation', 'machine', 2.5, { sets: 4, repMin: 10, repMax: 15, rest: 60, weight: 10 }),
+        M('벤트 오버 레터럴 레이즈 머신', 'isolation', 'plate', 2.5, { sets: 4, repMin: 10, repMax: 15, rest: 60, weight: 10 }),
       ] },
       { name: '이두', goal: 'hypertrophy', memo: '', ex: [] },
       { name: '삼두', goal: 'hypertrophy', memo: '', ex: [] },
