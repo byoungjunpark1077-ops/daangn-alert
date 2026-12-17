@@ -1,5 +1,5 @@
 // 오프라인에서도 열리도록 앱 파일을 캐시 (네트워크 우선, 실패하면 캐시)
-const CACHE = 'gagyebu-v30';
+const CACHE = 'gagyebu-v31';
 const CONFIG = 'gagyebu-config'; // 알림 계산용 설정 (앱이 써 둠)
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'apps-script.gs', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png'];
 
@@ -57,10 +57,14 @@ async function buildNotice() {
     const p = C.parse(r.text, r.sender);
     if (!p || !p.direction) continue;
     const t = Object.assign({ id: ++id, time: r.time || Date.now() }, p);
-    if (C.findDuplicate(t, list)) continue;
+    const d = C.findDuplicate(t, list);
+    if (d) {                                   // 같은 결제가 두 번 오면(온누리 일반결제 + 카드) 카드 쪽으로 센다
+      if (t.instType === 'CARD' && d.instType !== 'CARD') { list[list.indexOf(d)] = t; last = t; }
+      continue;
+    }
     list.push(t);
     if (t.instType === 'CARD') last = t;
-    else if (t.instType === 'PAY' && t.direction === 'OUT' && cfg.rates && cfg.rates[t.institution] != null) last = t;
+    else if (t.instType === 'PAY' && t.direction === 'OUT' && !t.generalPay && cfg.rates && cfg.rates[t.institution] != null) last = t;
   }
   const base = cfg.cycleStart === cyc.start ? (cfg.total || 0) : 0;
   const sum = base + list.filter(t => t.instType === 'CARD' && t.time >= cyc.start && t.time < cyc.end)

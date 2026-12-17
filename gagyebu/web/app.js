@@ -196,7 +196,7 @@
   // 상품권 할인: 9만 원 내고 10만 원어치 충전 → 상품권으로 쓴 돈은 실제로 90%만 낸 것
   function applyDiscount(p) {
     const r = rateOf(p.institution);
-    if (!r || p.instType !== 'PAY' || (p.direction === 'IN' && !p.isCancel)) return p;
+    if (!r || p.instType !== 'PAY' || p.generalPay || (p.direction === 'IN' && !p.isCancel)) return p;
     const paid = Math.round(p.amount * (100 - r) / 100);
     return Object.assign({}, p, { amount: paid, face: p.amount,
       discountMemo: `상품권 ${won(p.amount)} · 할인 ${r}% 반영` });
@@ -230,12 +230,15 @@
     if (p.foreign) p = fixForeign(p, time);
     if (!p.direction) p = fixDirection(p, time);
     const isCharge = p.instType === 'PAY' && p.direction === 'IN' && !p.isCancel && /충전/.test(raw || '');
+    const face = p;                                   // 할인 전 금액: 같은 결제의 카드 알림과 맞춰 볼 때 쓴다
     if (!isCharge) p = applyDiscount(p);
     const w = C.TRANSFER_WINDOW_MS;
     const nearby = S.entries.filter(e => Math.abs(e.time - time) <= w);
     const nt = Object.assign({ id: 0, time }, p);
 
-    const dup = C.findDuplicate(nt, nearby);
+    const byFace = nearby.map(e => e.face ? Object.assign({}, e, { amount: e.face }) : e);
+    const hit = C.findDuplicate(nt, nearby) || C.findDuplicate(Object.assign({ id: 0, time }, face), byFace);
+    const dup = hit && (nearby.find(e => e.id === hit.id) || hit);
     if (dup) {
       const e = makeEntry(p, time, raw, C.defaultKind(p.direction, p.isCancel));
       e.dupOf = dup.id;
@@ -674,7 +677,7 @@
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.30';
+  const APP_VERSION = '1.31';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>

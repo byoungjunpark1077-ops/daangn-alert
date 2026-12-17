@@ -306,3 +306,11 @@ test('캡처: 글자 인식이 틀린 할부 표기도 읽기 (앱 안 인식 �
   assert.deepEqual(r.map(x => [x.counterparty, x.monthly, x.installment, x.round]),
     [['크로스핏518봉선', 153300, 3, 3], ['네이버페이', 36900, 3, 2], ['이마트 광주점', 29900, 3, 2]]);
 });
+
+test('온누리 일반결제(카드로 결제)는 할인 없음 표시, 카드 알림과 같은 결제', () => {
+  const a = C.parse('결제되었어요\n박병준님, 요쿄우라멘에서 24500원이 일반결제되었어요.', '온누리상품권');
+  const b = C.parse('[신한카드(0099)승인] 박*준\n- 승인금액: 24,500원(일시불)\n- 승인일시: 12/17 13:09\n- 가맹점명: 요쿄우라멘...', '신한카드');
+  assert.equal(a.generalPay, true); assert.equal(a.amount, 24500); assert.equal(a.counterparty, '요쿄우라멘');
+  assert.ok(C.findDuplicate(Object.assign({ id: 2, time: 5000 }, a), [Object.assign({ id: 1, time: 0 }, b)]));
+  assert.equal(C.parse('박병준님, 땡겨요에서 24,000원이 결제되었어요.', '온누리상품권').generalPay, undefined);
+});

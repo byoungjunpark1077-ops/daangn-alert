@@ -207,6 +207,8 @@
     if (foreign) r.foreign = foreign;
     if (type === CARD) { const n = installmentOf(text); if (n) r.installment = n; }
     if (d.hint) r.dirHint = d.hint;
+    // 온누리 앱으로 '일반결제'(연결한 카드로 결제)면 상품권 할인이 없고, 카드 알림도 따로 온다
+    if (/일반\s*결제/.test(text)) r.generalPay = true;
     return r;
   }
 
