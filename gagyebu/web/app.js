@@ -360,6 +360,31 @@
     return `${a.getMonth() + 1}월 ${a.getDate()}일 ~ ${b.getMonth() + 1}월 ${b.getDate()}일`;
   }
 
+  // 이번 달에 실제로 쓴 돈: 할부는 산 달부터 개월 수만큼 매달 나눠서 (예전에 산 할부의 이번 회차 포함)
+  function monthIdx(t) { const d = new Date(t); return d.getFullYear() * 12 + d.getMonth(); }
+  function instInfo(e) {
+    if (e.dupOf != null || e.kind !== 'EXPENSE' || e.direction !== 'OUT') return null;
+    const c = cardTx(e) || e;
+    const n = instOfTx(e, c);
+    if (!n) return null;
+    const cancelled = S.entries.some(x => x.dupOf == null && x.direction === 'IN' && x.isCancel && x.amount === e.amount &&
+      x.time > e.time && (cardTx(x) || x).institution === c.institution);
+    return { n, cancelled, monthly: Math.round(e.amount / n) };
+  }
+  function spendIn(e, y, m) {
+    if (e.dupOf != null || e.kind !== 'EXPENSE') return 0;
+    const mi = y * 12 + m, ii = instInfo(e);
+    if (ii) { if (ii.cancelled) return 0; const k = mi - monthIdx(e.time) + 1; return k >= 1 && k <= ii.n ? ii.monthly : 0; }
+    if (isInstCancel(e)) return 0;
+    return monthIdx(e.time) === mi ? signed(e) : 0;
+  }
+  // 예전 달에 산 할부 중 이번 달 회차가 있는 것
+  function oldInstallments(y, m) {
+    const mi = y * 12 + m;
+    return S.entries.filter(e => monthIdx(e.time) < mi && spendIn(e, y, m) > 0)
+      .map(e => ({ e, ii: instInfo(e), k: mi - monthIdx(e.time) + 1 })).sort((a, b) => b.e.time - a.e.time);
+  }
+
   function monthEntries() {
     const start = new Date(month.y, month.m, 1).getTime();
     const end = new Date(month.y, month.m + 1, 1).getTime();
@@ -400,7 +425,9 @@
     const visible = active.filter(e => !(e.pairId != null && e.direction === 'IN' && byId.has(e.pairId)))
       .sort((a, b) => b.time - a.time || b.id - a.id);
     const income = active.filter(e => e.kind === 'INCOME').reduce((s, e) => s + signed(e), 0);
-    const expense = active.filter(e => e.kind === 'EXPENSE').reduce((s, e) => s + signed(e), 0);
+    const olds = oldInstallments(month.y, month.m);
+    const expense = active.filter(e => e.kind === 'EXPENSE').reduce((s, e) => s + spendIn(e, month.y, month.m), 0)
+      + olds.reduce((s, x) => s + x.ii.monthly, 0);
     const transfers = visible.filter(e => e.kind === 'TRANSFER').length;
     const left = income - expense;
 
@@ -415,7 +442,17 @@
       <div style="text-align:right"><div class="sub">지출</div><div class="big">${won(expense)}</div></div></div>
       <hr><div class="row2"><span>남은 돈</span><b class="${left >= 0 ? 'income' : 'neg'}">${left >= 0 ? '+' : ''}${won(left)}</b></div>
       ${transfers ? `<div class="sub">내 계좌끼리 옮긴 이체 ${transfers}건은 합계에서 뺐어요</div>` : ''}
+      <div class="sub">할부는 이번 달에 나가는 회차 금액만 지출로 셌어요</div>
     </div>`;
+    if (olds.length) {
+      h += `<div class="day">이번 달 나가는 할부 (예전에 산 것)<span>-${won(olds.reduce((s, x) => s + x.ii.monthly, 0))}</span></div>`;
+      for (const { e, ii, k } of olds) {
+        h += `<button class="item" data-id="${e.id}"><span class="emo">${emoji(e)}</span>
+          <span class="mid"><div class="t">${esc(e.counterparty || e.institution)}</div>
+          <div class="s">${esc([e.institution, `${k}/${ii.n}회`, `전체 ${won(e.amount)}`, e.category].filter(Boolean).join(' · '))}</div></span>
+          <span class="amt expense">-${won(ii.monthly)}</span></button>`;
+      }
+    }
 
     if (!visible.length) h += `<div class="empty">이 달 내역이 없어요.<br>문자가 오면 자동으로 쌓이고, + 로 직접 넣을 수도 있어요.</div>`;
 
@@ -426,7 +463,7 @@
     }
     for (const list of days.values()) {
       const d = new Date(list[0].time);
-      const spent = list.filter(e => e.kind === 'EXPENSE').reduce((s, e) => s + signed(e), 0);
+      const spent = list.filter(e => e.kind === 'EXPENSE').reduce((s, e) => s + spendIn(e, month.y, month.m), 0);
       h += `<div class="day">${d.getMonth() + 1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})${spent ? `<span>-${won(spent)}</span>` : ''}</div>`;
       for (const e of list) {
         const partner = e.pairId != null ? byId.get(e.pairId) || get(e.pairId) : null;
@@ -437,6 +474,7 @@
           (e.kind !== 'TRANSFER' || !partner) ? e.institution : null,
           `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`,
           e.category,
+          (ii => ii && !ii.cancelled ? `${ii.n}개월 할부 · 전체 ${won(e.amount)}` : null)(instInfo(e)),
           dupCount[e.id] ? `알림 ${dupCount[e.id] + 1}개 합침` : null,
           e.memo || null,
         ].filter(Boolean).join(' · ');
@@ -444,7 +482,7 @@
         if (e.kind === 'TRANSFER') { amt = won(e.amount); cls = 'transfer'; }
         else if (e.kind === 'INCOME') { amt = '+' + won(e.amount); cls = 'income'; }
         else if (e.direction === 'IN') { amt = '+' + won(e.amount) + ' 환불'; cls = 'income'; }
-        else { amt = '-' + won(e.amount); cls = 'expense'; }
+        else { const ii = instInfo(e); amt = '-' + won(ii && !ii.cancelled ? ii.monthly : e.amount); cls = 'expense'; }
         const nn = needsNote(e);
         h += `<button class="item${nn ? ' need' : ''}" data-id="${e.id}"><span class="emo">${nn ? '✏️' : emoji(e)}</span>
           <span class="mid"><div class="t">${esc(title)}</div><div class="s">${nn ? '내용·카테고리를 적어 주세요 · ' : ''}${esc(sub)}</div></span>
@@ -658,9 +696,9 @@
   }
 
   function renderStats() {
-    const exp = monthEntries().filter(e => e.dupOf == null && e.kind === 'EXPENSE');
+    const exp = S.entries.filter(e => e.dupOf == null && e.kind === 'EXPENSE');
     const group = key => {
-      const m = {}; exp.forEach(e => { m[e[key]] = (m[e[key]] || 0) + signed(e); });
+      const m = {}; exp.forEach(e => { const v = spendIn(e, month.y, month.m); if (v) m[e[key]] = (m[e[key]] || 0) + v; });
       return Object.entries(m).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
     };
     const cats = group('category'), insts = group('institution');
@@ -677,7 +715,7 @@
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.31';
+  const APP_VERSION = '1.32';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
