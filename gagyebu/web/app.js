@@ -795,7 +795,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.35';
+  const APP_VERSION = '1.36';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -1319,10 +1319,14 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
         if (tok !== S.settings.token) { S.settings.token = tok; save(); }
         if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { toast('script.google.com 으로 시작하는 웹 앱 URL을 넣어 주세요'); break; }
         try {
-          const j = await (await fetch(`${url}?token=${encodeURIComponent(S.settings.token)}&after=999999999`, { cache: 'no-store' })).json();
+          const res = await fetch(`${url}?token=${encodeURIComponent(S.settings.token)}&after=999999999`, { cache: 'no-store' });
+          const body = await res.text();
+          let j;
+          try { j = JSON.parse(body); }
+          catch (e) { toast(/<html|<!DOCTYPE/i.test(body) ? '주소가 틀렸거나 배포가 꺼져 있어요. 주소 끝이 /exec 인지 확인하세요' : '시트 응답을 읽지 못했어요'); break; }
           if (j.ok) { S.settings.url = url; save(); toast('연결됐어요!'); render(); sync({ loud: true }); }
           else toast(j.error === 'token' ? '토큰이 달라요. 코드를 다시 복사해 붙여넣고 "새 배포" 하세요.' : '오류: ' + j.error);
-        } catch (e) { toast('연결 실패: 액세스 권한이 "모든 사용자"인지 확인하세요'); }
+        } catch (e) { toast('연결 실패 (' + (e && e.message || e) + '). 인터넷 연결과 주소를 확인하세요'); }
         break;
       }
       case 'csv': exportCsv(); break;
