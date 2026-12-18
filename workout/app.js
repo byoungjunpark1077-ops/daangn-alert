@@ -278,9 +278,51 @@ function renderOnboarding() {
   app.innerHTML = `<div class="screen onboarding">
     <h1>운동 목적에 맞춘<br>증량 코치</h1>
     <p class="lead">지난 기록을 보고 오늘 <b>무게를 올릴지, 같은 무게로 한 번 더 할지</b> 정해 드려요. 기록할수록 정확해집니다.</p>
+    <section class="card move-in"><h3>📲 다른 폰에서 쓰던 기록이 있나요?</h3>
+      <p class="muted small">예전 폰 앱의 설정 탭 → 백업에서 <b>공유하기</b>나 <b>복사하기</b>로 보낸 걸 여기서 불러오면 프로그램·기록·메모가 그대로 옮겨져요.</p>
+      <div class="btns"><button class="btn" data-act="paste-backup">붙여넣어 불러오기</button><label class="btn">파일 불러오기<input type="file" id="import" hidden style="display:none"></label></div></section>
     <form id="profile-form" class="card">${profileForm()}<button class="btn primary big">다음</button></form>
   </div>`;
   $('#profile-form').onsubmit = (e) => { e.preventDefault(); S.profile = readProfile(e.target); persist(); render(); };
+  bindImport();
+}
+
+/* ----- 백업: 폰 바꿀 때 옮기기 (API 키는 안 들어감) ----- */
+const backupText = () => JSON.stringify({ app: 'workout-coach', v: 2, exportedAt: new Date().toISOString(), profile: S.profile, program: S.program, sessions: S.sessions, state: { ...S.state, current: null, flow: null } });
+function applyBackup(text) {
+  let d;
+  try { d = JSON.parse(String(text).trim().replace(/^[^{]*/, '').replace(/[^}]*$/, '')); } catch { d = null; }
+  if (!d || d.app !== 'workout-coach' || !d.profile) return toast('백업 내용이 아니에요. 전부 복사했는지 확인해 주세요'), false;
+  if (S.profile && !confirm(`지금 데이터를 백업 내용(기록 ${d.sessions?.length || 0}회)으로 바꿀까요?`)) return false;
+  Object.assign(S, { profile: d.profile, program: d.program, sessions: d.sessions || [], state: { ...S.state, ...d.state, current: null, flow: null } });
+  S.tab = 'today'; persist(); render(); toast(`불러왔어요 · 기록 ${S.sessions.length}회${S.apiKey ? '' : ' · AI 키는 설정 탭에서 다시 넣어 주세요'}`);
+  return true;
+}
+function bindImport() {
+  const imp = $('#import'); if (!imp) return;
+  imp.onchange = async () => { const f = imp.files[0]; if (f) applyBackup(await f.text()); imp.value = ''; };
+}
+function pasteBackup() {
+  modal(`<h2>붙여넣어 불러오기</h2>
+    <p class="muted small">예전 폰에서 <b>복사하기</b>를 누르고 카톡 '나와의 채팅' 등으로 보낸 글을 길게 눌러 전체 복사한 뒤 아래에 붙여넣으세요.</p>
+    <textarea id="paste-text" rows="6" placeholder='{"app":"workout-coach", ...'></textarea>
+    <div class="btns"><button class="btn" data-close>취소</button><button class="btn primary" id="paste-ok">불러오기</button></div>`, (m, close) => {
+    m.querySelector('#paste-ok').onclick = () => { if (applyBackup(m.querySelector('#paste-text').value)) close(); };
+  });
+}
+async function shareBackup() {
+  const name = `운동기록-${new Date().toISOString().slice(0, 10)}.json`;
+  const file = new File([backupText()], name, { type: 'application/json' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: '운동 코치 백업' }); return; }
+  } catch (err) { if (err?.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+async function copyBackup() {
+  const t = backupText();
+  try { await navigator.clipboard.writeText(t); toast('복사했어요. 카톡 나와의 채팅 등에 붙여넣어 새 폰으로 보내세요'); }
+  catch { modal(`<h2>복사하기</h2><p class="muted small">아래 글을 길게 눌러 전체 선택 → 복사하세요.</p><textarea rows="8" readonly>${esc(t)}</textarea><div class="btns"><button class="btn" data-close>닫기</button></div>`, (m) => m.querySelector('textarea').select()); }
 }
 
 function renderStartChoice() {
@@ -1322,10 +1364,11 @@ function viewSettings() {
       <p class="muted small">다른 앱에 적어 둔 ${PAST.length}회(${PAST.map((p) => `${new Date(p.date).getMonth() + 1}/${new Date(p.date).getDate()} ${p.day}`).join(', ')}). ${pastLeft().length ? '아직 안 가져왔어요.' : '가져왔어요.'}</p>
       ${pastLeft().length ? '<button class="btn" data-act="import-past">지난 기록 가져오기</button>' : ''}</section>
     <section class="card"><h3>백업</h3>
-      <p class="muted small">기록은 이 기기에만 있어요. 폰을 바꾸기 전에 파일로 저장해 두세요.</p>
-      <div class="btns"><button class="btn" data-act="export">백업 파일 저장</button><label class="btn">불러오기<input type="file" id="import" accept="application/json,.json" hidden></label></div>
+      <p class="muted small">기록은 이 기기에만 있어요. 폰을 바꿀 땐 예전 폰에서 <b>공유하기</b>(카톡·메일로 파일 보내기)나 <b>복사하기</b>를 하고, 새 폰에서 <b>불러오기</b>를 하세요. 프로그램·기록·메모가 옮겨져요(AI 키는 새 폰에서 다시 넣어요).</p>
+      <div class="btns"><button class="btn" data-act="export">📤 공유하기</button><button class="btn" data-act="copy-backup">📋 복사하기</button></div>
+      <div class="btns"><label class="btn">📥 파일 불러오기<input type="file" id="import" hidden style="display:none"></label><button class="btn" data-act="paste-backup">📥 붙여넣어 불러오기</button></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v24 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v25 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1343,17 +1386,7 @@ function afterRender() {
   };
   const warm = $('#warm-auto');
   if (warm) warm.onchange = () => { S.state.warmups = warm.checked; persist(); };
-  const imp = $('#import');
-  if (imp) imp.onchange = async () => {
-    const f = imp.files[0]; if (!f) return;
-    try {
-      const d = JSON.parse(await f.text());
-      if (d.app !== 'workout-coach') throw new Error();
-      if (!confirm('지금 데이터를 백업 파일 내용으로 바꿀까요?')) return;
-      Object.assign(S, { profile: d.profile, program: d.program, sessions: d.sessions || [], state: { ...S.state, ...d.state, current: null } });
-      persist(); toast('불러왔어요'); render();
-    } catch { toast('백업 파일이 아니에요'); }
-  };
+  bindImport();
   const chart = $('.chart');
   if (chart) {
     const tip = chart.querySelector('.tip');
@@ -1489,11 +1522,9 @@ app.addEventListener('click', (e) => {
     case 'del-session': if (confirm('이 기록을 삭제할까요? (이미 반영된 무게는 그대로예요)')) { S.sessions.splice(Number(t.dataset.i), 1); persist(); render(); } break;
     case 'save-key': { const k = $('#key').value.trim(); if (!k) return; setApiKey(k); toast('키를 저장했어요'); render(); break; }
     case 'del-key': setApiKey(''); toast('키를 지웠어요'); render(); break;
-    case 'export': {
-      const blob = new Blob([JSON.stringify({ app: 'workout-coach', v: 2, exportedAt: new Date().toISOString(), profile: S.profile, program: S.program, sessions: S.sessions, state: { ...S.state, current: null } }, null, 1)], { type: 'application/json' });
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `운동기록-${new Date().toISOString().slice(0, 10)}.json`; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000); break;
-    }
+    case 'export': shareBackup(); break;
+    case 'copy-backup': copyBackup(); break;
+    case 'paste-backup': pasteBackup(); break;
     case 'reset':
       if (confirm('프로필, 프로그램, 모든 기록을 지울까요? 되돌릴 수 없어요.')) {
         for (const k of ['profile', 'program', 'sessions', 'state']) localStorage.removeItem(K + k);
