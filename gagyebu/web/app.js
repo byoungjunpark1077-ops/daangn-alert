@@ -795,7 +795,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.34';
+  const APP_VERSION = '1.35';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -833,7 +833,6 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
         row('push', '🔔', '#E5534B', '카드 결제 알림', st.push ? '켜짐' : '꺼짐'),
         row('sheet', '📄', '#34A853', '구글 시트 (예전 기록 가져오기)', st.url ? '연결됨' : '안 씀'),
       ]) : group('알림 · 연결', [
-        ...(IS_ANDROID ? [row('apk', '🤖', '#34A853', '안드로이드 앱 받기', '추천')] : []),
         row('push', '🔔', '#E5534B', '카드 결제 알림', st.push ? '켜짐' : '꺼짐'),
         row('sheet', '📄', '#34A853', '구글 시트 연결', st.url ? '연결됨' : '안 됨'),
         row('shortcut', '⚡', '#7A5AF8', IS_ANDROID ? '알림 자동 기록 (안드로이드)' : '단축어 자동화 만들기'),
@@ -912,7 +911,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
           <li>원래 코드를 지우고 붙여넣고 저장 → 함수 목록에서 <b>setup ▶ 실행</b> → 권한 허용.</li>
           <li><b>배포 → 새 배포 → 웹 앱</b>, 실행 계정 <b>나</b>, 액세스 <b>모든 사용자</b> → 배포.</li>
           <li>나온 웹 앱 URL을 위 칸에 붙여넣고 <b>연결 확인</b>.</li></ol></div>`;
-      case 'shortcut': if (IS_ANDROID) return `<div class="foot">더 쉬운 방법: <b>설정 → 안드로이드 앱 받기</b>. 앱이 알림을 직접 읽어서 아래 설정이 필요 없어요.</div>` + androidAuto(st); return `<div class="gtitle">복사해서 쓰는 값</div>
+      case 'shortcut': if (IS_ANDROID) return androidAuto(st); return `<div class="gtitle">복사해서 쓰는 값</div>
         <div class="group pad"><div class="sub">시트 주소 (URL 칸)</div>${copyBox('cUrl', st.url || '(구글 시트 연결을 먼저 하세요)')}
           <div class="sub">토큰 (token 칸)</div>${copyBox('cTok', st.token)}</div>
         <div class="gtitle">앱 알림 자동화 (은행·카드 앱마다 하나씩)</div>
