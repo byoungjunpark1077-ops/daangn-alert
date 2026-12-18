@@ -1,4 +1,5 @@
-/* 알림가계부 웹앱 (아이폰용) – 구글 시트에 쌓인 문자를 읽어 가계부로 만든다. 데이터는 이 기기(localStorage)에 저장. */
+/* 알림가계부 웹앱 (아이폰·안드로이드) – 구글 시트에 쌓인 문자를 읽어 가계부로 만든다. 데이터는 이 기기(localStorage)에 저장. */
+var IS_ANDROID = /Android/i.test(navigator.userAgent);
 (function () {
   'use strict';
   const C = window.GagyebuCore;
@@ -112,7 +113,7 @@
   async function enablePush() {
     if (!S.settings.url) { toast('먼저 구글 시트를 연결하세요'); return; }
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-      toast('홈 화면에 추가한 가계부 앱에서 열어야 알림을 켤 수 있어요 (iOS 16.4 이상)'); return;
+      toast(IS_ANDROID ? '크롬에서 열어야 알림을 켤 수 있어요' : '홈 화면에 추가한 가계부 앱에서 열어야 알림을 켤 수 있어요 (iOS 16.4 이상)'); return;
     }
     const perm = await Notification.requestPermission();
     if (perm !== 'granted') { toast('알림이 허용되지 않았어요. 설정 → 알림 → 가계부에서 허용해 주세요'); return; }
@@ -708,6 +709,35 @@
       ${insts.length ? `<div class="card"><h3>결제 수단별 지출</h3>${bars(insts, total)}</div>` : ''}`;
   }
 
+  // 안드로이드: MacroDroid 앱이 은행·카드 앱 알림과 은행 문자를 시트로 보낸다 (시트 코드는 그대로)
+  function androidAuto(st) {
+    return `<div class="gtitle">복사해서 쓰는 값</div>
+      <div class="group pad"><div class="sub">시트 주소</div>${copyBox('cUrl', st.url || '(구글 시트 연결을 먼저 하세요)')}
+        <div class="sub">토큰</div>${copyBox('cTok', st.token)}</div>
+      <div class="gtitle">① 은행·카드·페이 앱 알림</div>
+      <div class="group pad"><ol class="steps">
+        <li>Play 스토어에서 <b>MacroDroid</b> 설치 → <b>매크로 추가</b></li>
+        <li>트리거 <b>＋</b> → <b>기기 이벤트 → 알림</b> → <b>알림 수신</b> → 앱 고르기:
+          신한 SOL뱅크, 신한 SOL페이, 카카오페이, 디지털온누리 등 <b>여러 개 한 번에</b> 골라도 돼요 → 내용은 <b>모두</b></li>
+        <li>액션 <b>＋</b> → <b>웹 상호작용 → HTTP 요청</b> → 방식 <b>POST</b>, URL에 위 시트 주소</li>
+        <li><b>쿼리 매개변수</b>에 3개 추가 (값은 오른쪽 <b>…</b>/매직 텍스트로 넣기)<br>
+          <code>token</code> = 토큰<br>
+          <code>text</code> = <code>{not_title} {notification}</code><br>
+          <code>sender</code> = <code>{not_app_name}</code></li>
+        <li>저장 (이름: 가계부 앱알림). MacroDroid가 <b>알림 접근 권한</b>을 달라고 하면 허용</li></ol></div>
+      <div class="gtitle">② 문자로 오는 은행 (광주은행 등)</div>
+      <div class="group pad"><ol class="steps">
+        <li>매크로 하나 더 → 트리거 <b>알림 수신</b> → 앱: <b>메시지</b>(문자 앱)</li>
+        <li>알림 내용 → <b>포함</b>: <code>광주은행</code> (다른 은행 문자도 받으려면 그 이름을 추가) → 친구 문자는 안 보내져요</li>
+        <li>액션은 ①과 똑같이, <code>sender</code>만 <code>{not_title}</code>(보낸 사람)</li></ol></div>
+      <div class="gtitle">꼭 해 둘 것</div>
+      <div class="group pad"><ol class="steps">
+        <li>휴대폰 설정 → 애플리케이션 → MacroDroid → 배터리 → <b>제한 없음</b> (안 하면 가끔 안 보내져요)</li>
+        <li>은행·카드 앱의 푸시 알림은 <b>켜 둬야</b> 해요. 알림을 보고 보내는 방식이에요.</li>
+        <li>결제 한 번 해 보고 설정 → <b>최근 받은 알림</b>에 들어왔는지 확인</li></ol></div>
+      <div class="foot">시트 코드는 바꿀 필요 없어요. 아이폰 단축어와 같은 곳으로 보내요.</div>`;
+  }
+
   function copyBox(id, value) {
     return `<div class="copybox"><input id="${id}" readonly value="${esc(value)}"><button data-copy="${id}">복사</button></div>`;
   }
@@ -715,7 +745,7 @@
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.32';
+  const APP_VERSION = '1.33';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -725,7 +755,7 @@
 
   const SUBS = {
     name: '내 이름', cycle: '카드 결제기간', cats: '카테고리', onnuri: '상품권 · 지역화폐 할인율',
-    push: '카드 결제 알림', sheet: '구글 시트 연결', shortcut: '단축어 자동화 만들기', home: '홈 화면에 추가',
+    push: '카드 결제 알림', sheet: '구글 시트 연결', shortcut: IS_ANDROID ? '알림 자동 기록 (안드로이드)' : '단축어 자동화 만들기', home: '홈 화면에 추가',
     capture: '캡처로 넣기', sample: '문자 붙여넣기 · 인식 시험', backup: '백업 · 내보내기', logs: '최근 받은 알림',
   };
 
@@ -751,7 +781,7 @@
       ${group('알림 · 연결', [
         row('push', '🔔', '#E5534B', '카드 결제 알림', st.push ? '켜짐' : '꺼짐'),
         row('sheet', '📄', '#34A853', '구글 시트 연결', st.url ? '연결됨' : '안 됨'),
-        row('shortcut', '⚡', '#7A5AF8', '단축어 자동화 만들기'),
+        row('shortcut', '⚡', '#7A5AF8', IS_ANDROID ? '알림 자동 기록 (안드로이드)' : '단축어 자동화 만들기'),
         row('home', '📱', '#8A8F98', '홈 화면에 추가'),
       ])}
       ${group('데이터', [
@@ -788,6 +818,8 @@
           <b>배포 → 배포 관리 → ✏️ → 새 버전 → 배포</b> (주소는 그대로).</div>`;
       case 'sheet': return `<div class="group pad">
           <input id="url" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(st.url)}">
+          <div class="sub">토큰 (휴대폰을 바꿨다면 예전 휴대폰의 토큰을 넣으세요)</div>
+          <input id="tokIn" value="${esc(st.token)}" autocomplete="off" autocapitalize="off" spellcheck="false">
           <button class="btn" id="testUrl">연결 확인</button> <button class="btn line" id="copyScript">시트 코드 복사</button></div>
         <div class="foot">${st.url ? '<span class="ok">✓ 연결됨</span> · ' : ''}시트 코드에는 이 기기만 아는 비밀 토큰이 들어 있어서, 주소를 알아도 남이 읽거나 쓸 수 없어요.</div>
         <div class="gtitle">처음 만드는 방법</div>
@@ -797,7 +829,7 @@
           <li>원래 코드를 지우고 붙여넣고 저장 → 함수 목록에서 <b>setup ▶ 실행</b> → 권한 허용.</li>
           <li><b>배포 → 새 배포 → 웹 앱</b>, 실행 계정 <b>나</b>, 액세스 <b>모든 사용자</b> → 배포.</li>
           <li>나온 웹 앱 URL을 위 칸에 붙여넣고 <b>연결 확인</b>.</li></ol></div>`;
-      case 'shortcut': return `<div class="gtitle">복사해서 쓰는 값</div>
+      case 'shortcut': if (IS_ANDROID) return androidAuto(st); return `<div class="gtitle">복사해서 쓰는 값</div>
         <div class="group pad"><div class="sub">시트 주소 (URL 칸)</div>${copyBox('cUrl', st.url || '(구글 시트 연결을 먼저 하세요)')}
           <div class="sub">토큰 (token 칸)</div>${copyBox('cTok', st.token)}</div>
         <div class="gtitle">앱 알림 자동화 (은행·카드 앱마다 하나씩)</div>
@@ -808,21 +840,23 @@
           <li>필드 <code>token</code> = 토큰, <code>text</code> = <b>단축어 입력</b>(변수), <code>sender</code> = 앱 이름 (예: 신한카드)</li>
           <li>자동화의 <b>알리기</b>는 끄기</li></ol></div>
         <div class="foot">문자로 받는 은행·카드는 <b>메시지</b> 자동화에 "내용 포함: 신한"처럼 넣고 같은 동작을 쓰면 돼요 (sender 필드는 없어도 돼요).</div>`;
-      case 'home': return `<div class="group pad"><div class="sub">사파리에서 이 페이지를 열고 아래 <b>공유(□↑) → 홈 화면에 추가</b>.
+      case 'home': if (IS_ANDROID) return `<div class="group pad"><div class="sub">크롬에서 이 페이지를 열고 오른쪽 위 <b>⋮ → 홈 화면에 추가</b>(또는 <b>앱 설치</b>).
+        홈 화면 아이콘으로 열면 앱처럼 쓸 수 있어요.</div></div>`;
+        return `<div class="group pad"><div class="sub">사파리에서 이 페이지를 열고 아래 <b>공유(□↑) → 홈 화면에 추가</b>.
         홈 화면 아이콘으로 열어야 데이터가 지워지지 않고, 알림도 받을 수 있어요.</div></div>`;
       case 'capture': return `<div class="foot">카드 앱의 이용내역·할부 내역(명세서), 결제 완료 화면을 캡처해서 넣으면 금액·날짜·가게·할부를 찾아 줘요.
           넣기 전에 한 번 보여 주니까 고치거나 뺄 수 있어요.</div>
         <div class="group pad"><label class="btn capbtn">📸 사진 고르기 (여러 장 가능)<input type="file" class="capfile" accept="image/*" multiple hidden></label>
           <div class="sub">휴대폰 안에서 바로 읽어요. 사진은 어디에도 올라가지 않아요. 처음 한 번은 읽기 파일(약 5MB)을 받느라 조금 걸려요.
             전체 화면 오른쪽 아래 <b>＋</b> → <b>캡처 사진으로 넣기</b>로도 할 수 있어요.</div></div>
-        <div class="group pad"><b>단축어로 보내기 (사진 앱에서 공유)</b><ol class="steps">
+        ${IS_ANDROID ? '' : `<div class="group pad"><b>단축어로 보내기 (사진 앱에서 공유)</b><ol class="steps">
           <li>단축어 앱 → <b>＋</b> 새 단축어 → 이름 <b>가계부 캡처</b></li>
           <li>아래 ⓘ → <b>공유 시트에서 보기</b> 켜기 (받을 것: 이미지)</li>
           <li>동작 <b>이미지에서 텍스트 추출</b> 추가 (이미지: 단축어 입력)</li>
           <li>동작 <b>URL</b> 추가 → 시트 주소 붙여넣기</li>
           <li>동작 <b>URL 콘텐츠 가져오기</b> → POST, JSON<br>
             token: 토큰 · text: <b>추출된 텍스트</b>(변수) · sender: <b>캡처</b></li>
-          <li>사진 앱에서 캡처 → 공유 → <b>가계부 캡처</b>. 가계부를 열면 확인 창이 떠요.</li></ol></div>
+          <li>사진 앱에서 캡처 → 공유 → <b>가계부 캡처</b>. 가계부를 열면 확인 창이 떠요.</li></ol></div>`}
         <div class="group pad"><b>또는 글자 붙여넣기</b>
           <div class="sub">사진 앱에서 캡처를 열고 글자를 길게 눌러 <b>모두 선택 → 복사</b>한 뒤 여기에 붙여넣어요.</div>
           <textarea id="capText" placeholder="여기에 붙여넣기"></textarea>
@@ -1196,6 +1230,8 @@
       }
       case 'testUrl': {
         const url = $('#url').value.trim();
+        const tok = ($('#tokIn') && $('#tokIn').value.trim()) || S.settings.token;
+        if (tok !== S.settings.token) { S.settings.token = tok; save(); }
         if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { toast('script.google.com 으로 시작하는 웹 앱 URL을 넣어 주세요'); break; }
         try {
           const j = await (await fetch(`${url}?token=${encodeURIComponent(S.settings.token)}&after=999999999`, { cache: 'no-store' })).json();

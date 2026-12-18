@@ -15,8 +15,8 @@
   function inst(name, type, ...aliases) { return { name, type, aliases: [name, ...aliases] }; }
 
   const INSTITUTIONS = [
-    inst('KB국민카드', CARD, '국민카드', 'KB카드', 'KB국민체크', '국민체크'),
-    inst('신한카드', CARD, '신한체크', 'SOL페이', '신한해외'),
+    inst('KB국민카드', CARD, '국민카드', 'KB카드', 'KB국민체크', '국민체크', 'KB Pay', 'KB페이'),
+    inst('신한카드', CARD, '신한체크', 'SOL페이', '신한해외', '신한 SOL페이', '신한SOL페이', '쏠페이'),
     inst('삼성카드', CARD),
     inst('현대카드', CARD),
     inst('롯데카드', CARD),
