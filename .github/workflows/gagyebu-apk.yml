@@ -1,12 +1,8 @@
 name: 알림가계부 앱 빌드 (APK)
 
+# 예전 안드로이드 앱(Kotlin, gagyebu/app). 지금은 gagyebu/android(웹 화면 + 알림 읽기)가 새 앱이라
+# 자동 빌드는 끄고 손으로만 돌릴 수 있게 둔다.
 on:
-  push:
-    paths:
-      - "gagyebu/**"
-      - "!gagyebu/web/*.css"
-      - "!gagyebu/web/*.png"
-      - ".github/workflows/gagyebu-apk.yml"
   workflow_dispatch:
 
 permissions:

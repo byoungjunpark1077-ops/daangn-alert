@@ -23,23 +23,37 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      # 업데이트를 덮어 설치하려면(내역 유지) 매번 같은 키로 서명해야 한다.
+      # 키는 저장소에 두지 않고 Actions 캐시에 보관한다(7일 넘게 빌드가 없으면 지워질 수 있음 →
+      # 그때는 새 키라 지우고 다시 깔아야 하지만, 앱이 매일 다운로드 폴더에 자동 백업을 남긴다).
+      # 1순위는 저장소 Secrets(GAGYEBU_KEYSTORE_B64, GAGYEBU_KEYSTORE_PASSWORD, 별칭 gagyebu).
+      - name: Signing key cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.gagyebu-ks
+          key: gagyebu-android-ks-v1
       - name: Signing key
         env:
           KS_B64: ${{ secrets.GAGYEBU_KEYSTORE_B64 }}
-          KS_SECRET_PASS: ${{ secrets.GAGYEBU_KEYSTORE_PASS }}
+          KS_SECRET_PASS: ${{ secrets.GAGYEBU_KEYSTORE_PASSWORD }}
         run: |
-          # 저장소 비밀(Secrets)에 키가 있으면 그것으로, 없으면 이번 빌드용 키를 새로 만든다
-          # (새 키로 만든 APK는 예전 APK 위에 덮어 설치되지 않는다).
           if [ -n "$KS_B64" ]; then
-            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/ks.jks"; PASS="$KS_SECRET_PASS"
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/ks.jks"; KS="$RUNNER_TEMP/ks.jks"; PASS="$KS_SECRET_PASS"
           else
-            PASS=$(openssl rand -hex 16)
-            keytool -genkeypair -keystore "$RUNNER_TEMP/ks.jks" -storepass "$PASS" -keypass "$PASS" -alias gagyebu \
-              -keyalg RSA -keysize 2048 -validity 36500 -dname CN=gagyebu
+            mkdir -p ~/.gagyebu-ks; KS=~/.gagyebu-ks/ks.jks
+            if [ ! -f "$KS" ]; then
+              openssl rand -hex 16 > ~/.gagyebu-ks/pass
+              P=$(cat ~/.gagyebu-ks/pass)
+              keytool -genkeypair -keystore "$KS" -storepass "$P" -keypass "$P" -alias gagyebu \
+                -keyalg RSA -keysize 2048 -validity 36500 -dname CN=gagyebu
+              echo "::notice::새 서명 키를 만들었어요 (캐시에 보관)"
+            fi
+            PASS=$(cat ~/.gagyebu-ks/pass)
           fi
           echo "::add-mask::$PASS"
-          echo "KS_FILE=$RUNNER_TEMP/ks.jks" >> "$GITHUB_ENV"
+          echo "KS_FILE=$KS" >> "$GITHUB_ENV"
           echo "KS_PASS=$PASS" >> "$GITHUB_ENV"
+          keytool -list -v -keystore "$KS" -storepass "$PASS" | grep -m1 SHA256
       - name: Build APK
         working-directory: gagyebu/android
         run: gradle --no-daemon assembleRelease

@@ -87,6 +87,34 @@ public class Bridge {
         Listener.show(a, 99999, "💳 시험 알림", "카드를 쓰면 이렇게 금액과 이번 결제기간 카드값이 와요");
     }
 
+    /** 하루 한 번 다운로드 폴더의 '가계부_자동백업.json'을 새로 쓴다 (앱을 지웠다 깔아도 백업 불러오기로 되살림) */
+    @JavascriptInterface public String autoBackup(String json) {
+        byte[] b = json.getBytes(StandardCharsets.UTF_8);
+        android.content.SharedPreferences sp = a.getSharedPreferences("app", Context.MODE_PRIVATE);
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                String saved = sp.getString("backupUri", null);
+                if (saved != null) {
+                    try (OutputStream out = a.getContentResolver().openOutputStream(Uri.parse(saved), "wt")) {
+                        if (out != null) { out.write(b); return "ok"; }
+                    } catch (Exception ignored) { }
+                }
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, "가계부_자동백업.json");
+                v.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                Uri u = a.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                if (u == null) return "fail";
+                try (OutputStream out = a.getContentResolver().openOutputStream(u)) { out.write(b); }
+                sp.edit().putString("backupUri", u.toString()).apply();
+                return "ok";
+            }
+            File f = new File(a.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "가계부_자동백업.json");
+            try (FileOutputStream out = new FileOutputStream(f)) { out.write(b); }
+            return "ok";
+        } catch (Exception e) { return "fail"; }
+    }
+
     /** 백업·CSV를 다운로드 폴더에 저장 */
     @JavascriptInterface public String saveFile(String name, String text, String mime) {
         byte[] b = text.getBytes(StandardCharsets.UTF_8);

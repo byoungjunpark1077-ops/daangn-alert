@@ -873,6 +873,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
             ${bat ? '' : '<button class="btn line" id="nBattery">배터리 제한 풀기</button>'}</div>
           <div class="foot">은행·카드·페이 앱과 문자 앱의 알림 중 <b>금액(○○원)과 승인·결제·입금·출금 같은 말이 있는 것만</b> 가계부에 넣어요.
             알림은 이 휴대폰 안에만 저장되고 어디에도 보내지 않아요.</div>
+          <div class="foot">매일 한 번 휴대폰 <b>다운로드 폴더</b>에 <b>가계부_자동백업.json</b>을 남겨요. 앱을 지웠다 다시 깔았을 때 설정 → 백업 · 내보내기 → <b>백업 불러오기</b>로 되살릴 수 있어요.</div>
           <div class="gtitle">처음 한 번</div>
           <div class="group pad"><ol class="steps">
             <li><b>권한 켜러 가기</b> → 목록에서 <b>가계부</b> 켜기 → 허용 (막히면 아래 참고)</li>
@@ -1387,6 +1388,14 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { sync(); if (NATIVE && tab === 'settings') render(); } });
   setInterval(() => { if (!document.hidden) sync(); }, 60000);
   if (NATIVE) setInterval(() => { if (!document.hidden) pullNative(); }, 4000);
+  // 안드로이드 앱: 하루 한 번 다운로드 폴더에 자동 백업 (앱을 다시 깔아야 할 때 '백업 불러오기'로 되살림)
+  function autoBackup() {
+    if (!NATIVE || !NATIVE.autoBackup || !S.entries.length) return;
+    const today = stamp();
+    if (localStorage.getItem('gagyebu.autobackup') === today) return;
+    try { if (NATIVE.autoBackup(JSON.stringify(S)) === 'ok') localStorage.setItem('gagyebu.autobackup', today); } catch (e) { }
+  }
+  if (NATIVE) { setTimeout(autoBackup, 3000); setInterval(autoBackup, 3600000); }
   if (NATIVE) window.addEventListener('focus', () => { if (tab === 'settings' || !NATIVE.listenerEnabled()) render(); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
