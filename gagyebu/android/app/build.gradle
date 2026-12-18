@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' }
+
+def runNo = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
+
+android {
+    namespace 'kr.gagyebu.app'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'kr.gagyebu.app'
+        minSdk 26
+        targetSdk 34
+        versionCode runNo
+        versionName "1.${runNo}"
+    }
+    signingConfigs {
+        // 서명 키는 저장소에 두지 않는다. 빌드할 때 KS_FILE/KS_PASS 로 받는다 (워크플로 참고).
+        sideload {
+            storeFile file(System.getenv('KS_FILE') ?: 'missing.jks')
+            storePassword System.getenv('KS_PASS') ?: ''
+            keyAlias 'gagyebu'
+            keyPassword System.getenv('KS_PASS') ?: ''
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.sideload
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

@@ -1,5 +1,8 @@
 /* 알림가계부 웹앱 (아이폰·안드로이드) – 구글 시트에 쌓인 문자를 읽어 가계부로 만든다. 데이터는 이 기기(localStorage)에 저장. */
 var IS_ANDROID = /Android/i.test(navigator.userAgent);
+// 안드로이드 가계부 앱(APK) 안에서 열렸을 때: 앱이 은행·카드 알림을 직접 모아 둔다
+var NATIVE = window.GagyebuNative || null;
+var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/download/gagyebu-android/gagyebu.apk';
 (function () {
   'use strict';
   const C = window.GagyebuCore;
@@ -87,12 +90,20 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(S)); }
     catch (e) { toast('저장 공간이 부족해요. 설정에서 백업 후 오래된 기록을 정리해 주세요.'); }
-    if (S.settings.push) writePushConfig();
+    if (S.settings.push || NATIVE) writePushConfig();
   }
 
   // 알림용 설정: 서비스워커가 푸시를 받으면 이 값(지금까지의 이번 기간 누적 + 마지막으로 읽은 줄)에
   // 시트의 새 문자를 더해서 누적을 계산한다.
   function writePushConfig() {
+    if (NATIVE) {
+      const day = Math.min(28, Math.max(1, Number(S.settings.cycleDay) || 1));
+      const d = new Date(); let y = d.getFullYear(), m = d.getMonth();
+      if (d.getDate() < day) { m--; if (m < 0) { m = 11; y--; } }
+      const start = new Date(y, m, day).getTime(), end = new Date(y, m + 1, day).getTime();
+      try { NATIVE.setConfig(JSON.stringify({ cycleDay: day, cycleStart: start, total: billTotal(start, end).sum, push: !!S.settings.push })); } catch (e) { }
+      return;
+    }
     if (!('caches' in window)) return;
     const day = Math.min(28, Math.max(1, Number(S.settings.cycleDay) || 1));
     const d = new Date(); let y = d.getFullYear(), m = d.getMonth();
@@ -111,6 +122,10 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
     return res.json();
   }
   async function enablePush() {
+    if (NATIVE) {
+      if (!NATIVE.notifAllowed()) { NATIVE.requestNotif(); toast('알림 허용을 눌러 주세요. 그다음 다시 켜기'); return; }
+      S.settings.push = true; save(); render(); toast('알림을 켰어요'); return;
+    }
     if (!S.settings.url) { toast('먼저 구글 시트를 연결하세요'); return; }
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
       toast(IS_ANDROID ? '크롬에서 열어야 알림을 켤 수 있어요' : '홈 화면에 추가한 가계부 앱에서 열어야 알림을 켤 수 있어요 (iOS 16.4 이상)'); return;
@@ -138,6 +153,7 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
     } catch (e) { toast('알림을 켜지 못했어요: ' + e.message); }
   }
   async function disablePush() {
+    if (NATIVE) { S.settings.push = false; save(); render(); toast('알림을 껐어요'); return; }
     try {
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.getSubscription();
@@ -147,6 +163,7 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
     S.settings.push = false; save(); render(); toast('알림을 껐어요');
   }
   async function testPush() {
+    if (NATIVE) { save(); NATIVE.testNotify(); return; }
     try {
       writePushConfig();
       const j = await postScript({ action: 'testpush' });
@@ -305,9 +322,40 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
   const signed = e => e.kind === 'EXPENSE' ? (e.direction === 'OUT' ? e.amount : -e.amount)
     : e.kind === 'INCOME' ? (e.direction === 'IN' ? e.amount : -e.amount) : 0;
 
+  // ---------- 앱이 모아 둔 알림 가져오기 (안드로이드 앱) ----------
+  function pullNative(opts = {}) {
+    if (!NATIVE) return 0;
+    let items = [];
+    try { items = JSON.parse(NATIVE.pull() || '[]'); } catch (e) { return 0; }
+    if (!items.length) return 0;
+    let added = 0, maxId = 0;
+    for (const it of items) {
+      maxId = Math.max(maxId, it.id);
+      const fp = 'n:' + it.id + ':' + it.time;
+      if (S.seen[fp]) continue;
+      // 친구 메신저처럼 돈 알림이 아닌 것은 기록도 남기지 않는다
+      if (!C.parse(it.text, it.sender) && !C.findInstitution(it.sender + ' ' + it.text)) { S.seen[fp] = 1; continue; }
+      if (ingest(it.text, it.sender, it.time, fp) !== null) added++;
+    }
+    save();
+    try { NATIVE.ack(maxId); } catch (e) { }
+    if (added) { render(); if (!opts.quiet) toast(`알림 ${added}개를 넣었어요`); }
+    if ((S.captures || []).length && !$('#dlg').open) captureDialog();
+    return added;
+  }
+  window.gagyebuPull = () => pullNative();
+  // 뒤로 가기 버튼: 창 닫기 → 설정 하위 화면 닫기 → 앱 나가기
+  window.gagyebuBack = () => {
+    if ($('#dlg').open) { $('#dlg').close(); return true; }
+    if (setSub) { setSub = null; render(); window.scrollTo(0, 0); return true; }
+    return false;
+  };
+
   // ---------- 구글 시트 동기화 ----------
   let syncing = false;
   async function sync(opts = {}) {
+    const nAdded = pullNative(opts);
+    if (NATIVE && !S.settings.url.trim()) { if (opts.loud && !nAdded) toast('새 알림이 없어요'); return; }
     const url = S.settings.url.trim();
     if (!url || syncing) return;
     syncing = true; $('#syncBtn').classList.add('spin');
@@ -433,11 +481,7 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
     const left = income - expense;
 
     let h = noteBanner() + captureBanner();
-    if (!S.settings.url) {
-      h += `<div class="card warn"><h3>구글 시트 연결이 아직 안 됐어요</h3>
-        <div class="sub">연결하면 은행·카드 문자가 자동으로 들어옵니다.</div>
-        <button class="btn" data-go="settings">설정하러 가기</button></div>`;
-    }
+    h += setupWarn();
     h += `<div class="card">
       <div class="row2"><div><div class="sub">수입</div><div class="big income">${won(income)}</div></div>
       <div style="text-align:right"><div class="sub">지출</div><div class="big">${won(expense)}</div></div></div>
@@ -538,9 +582,15 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
       <div class="sub">찾은 내역을 보고 넣을 것만 고르면 돼요.</div><button class="btn" data-capreview>확인하기</button></div>` : '';
   }
   function connectWarn() {
-    return noteBanner() + captureBanner() + (S.settings.url ? '' : `<div class="card warn"><h3>구글 시트 연결이 아직 안 됐어요</h3>
+    return noteBanner() + captureBanner() + setupWarn();
+  }
+  function setupWarn() {
+    if (NATIVE) return NATIVE.listenerEnabled() ? '' : `<div class="card warn"><h3>알림 읽기 권한을 켜 주세요</h3>
+      <div class="sub">켜면 은행·카드 알림이 오는 대로 가계부에 들어옵니다.</div>
+      <button class="btn" data-go="settings">설정하러 가기</button></div>`;
+    return S.settings.url ? '' : `<div class="card warn"><h3>구글 시트 연결이 아직 안 됐어요</h3>
       <div class="sub">연결하면 은행·카드 문자가 자동으로 들어옵니다.</div>
-      <button class="btn" data-go="settings">설정하러 가기</button></div>`);
+      <button class="btn" data-go="settings">설정하러 가기</button></div>`;
   }
 
   // ---------- 카드 ----------
@@ -745,7 +795,7 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.33';
+  const APP_VERSION = '1.34';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -756,7 +806,7 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
   const SUBS = {
     name: '내 이름', cycle: '카드 결제기간', cats: '카테고리', onnuri: '상품권 · 지역화폐 할인율',
     push: '카드 결제 알림', sheet: '구글 시트 연결', shortcut: IS_ANDROID ? '알림 자동 기록 (안드로이드)' : '단축어 자동화 만들기', home: '홈 화면에 추가',
-    capture: '캡처로 넣기', sample: '문자 붙여넣기 · 인식 시험', backup: '백업 · 내보내기', logs: '최근 받은 알림',
+    native: '은행·카드 알림 읽기', apk: '안드로이드 앱 받기', capture: '캡처로 넣기', sample: '문자 붙여넣기 · 인식 시험', backup: '백업 · 내보내기', logs: '최근 받은 알림',
   };
 
   function renderSettings() {
@@ -769,8 +819,8 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
     const unknown = S.logs.filter(l => l.result === '인식 안 됨').length;
     $('#tab-settings').innerHTML = `
       <h2 class="bigtitle">설정</h2>
-      <button class="group hero" data-sub="sheet"><span class="ic big" style="background:var(--green)">📒</span>
-        <span class="lbl"><b>알림가계부</b><span class="s">${st.url ? '구글 시트 연결됨' : '구글 시트 연결이 필요해요'}${st.push ? ' · 카드 알림 켜짐' : ''}</span></span>
+      <button class="group hero" data-sub="${NATIVE ? 'native' : 'sheet'}"><span class="ic big" style="background:var(--green)">📒</span>
+        <span class="lbl"><b>알림가계부</b><span class="s">${NATIVE ? (NATIVE.listenerEnabled() ? '알림 읽는 중' : '알림 읽기 권한이 필요해요') : st.url ? '구글 시트 연결됨' : '구글 시트 연결이 필요해요'}${st.push ? ' · 카드 알림 켜짐' : ''}</span></span>
         <span class="chev">›</span></button>
       ${group('기본', [
         row('name', '👤', '#5B8DEF', '내 이름', st.myName || '없음'),
@@ -778,7 +828,12 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
         row('cats', '🏷️', '#F2A33A', '카테고리', `${catNames('EXPENSE').length + catNames('INCOME').length}개`),
         row('onnuri', '🎟️', '#E8743B', '상품권 · 지역화폐 할인율', `${rateVal('onnuriRate')}% · ${rateVal('sangsaengRate')}%`),
       ])}
-      ${group('알림 · 연결', [
+      ${NATIVE ? group('알림 · 연결', [
+        row('native', '📲', '#7A5AF8', '은행·카드 알림 읽기', NATIVE.listenerEnabled() ? '켜짐' : '꺼짐 (눌러서 켜기)'),
+        row('push', '🔔', '#E5534B', '카드 결제 알림', st.push ? '켜짐' : '꺼짐'),
+        row('sheet', '📄', '#34A853', '구글 시트 (예전 기록 가져오기)', st.url ? '연결됨' : '안 씀'),
+      ]) : group('알림 · 연결', [
+        ...(IS_ANDROID ? [row('apk', '🤖', '#34A853', '안드로이드 앱 받기', '추천')] : []),
         row('push', '🔔', '#E5534B', '카드 결제 알림', st.push ? '켜짐' : '꺼짐'),
         row('sheet', '📄', '#34A853', '구글 시트 연결', st.url ? '연결됨' : '안 됨'),
         row('shortcut', '⚡', '#7A5AF8', IS_ANDROID ? '알림 자동 기록 (안드로이드)' : '단축어 자동화 만들기'),
@@ -810,6 +865,33 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
           충전할 때 통장에서 나간 돈은 지출이 아니라 이체로 넣어요. 할인이 없으면 0으로 두세요.
           상생 체크카드는 쓴 돈 그대로 넣고, 나중에 들어오는 캐시백은 수입(환급·이자)으로 넣어요.</div>`;
       case 'cats': return catPage();
+      case 'native': {
+        const on = NATIVE.listenerEnabled(), bat = NATIVE.batteryOk();
+        return `<div class="group pad"><div class="row2"><span>알림 읽기 권한</span><b class="${on ? 'ok' : ''}">${on ? '켜짐' : '꺼짐'}</b></div>
+            ${on ? '' : '<button class="btn" id="nListen">권한 켜러 가기</button>'}
+            <div class="row2"><span>배터리 제한 없음</span><b class="${bat ? 'ok' : ''}">${bat ? '됨' : '안 됨'}</b></div>
+            ${bat ? '' : '<button class="btn line" id="nBattery">배터리 제한 풀기</button>'}</div>
+          <div class="foot">은행·카드·페이 앱과 문자 앱의 알림 중 <b>금액(○○원)과 승인·결제·입금·출금 같은 말이 있는 것만</b> 가계부에 넣어요.
+            알림은 이 휴대폰 안에만 저장되고 어디에도 보내지 않아요.</div>
+          <div class="gtitle">처음 한 번</div>
+          <div class="group pad"><ol class="steps">
+            <li><b>권한 켜러 가기</b> → 목록에서 <b>가계부</b> 켜기 → 허용 (막히면 아래 참고)</li>
+            <li><b>배터리 제한 풀기</b> → 허용 (안 하면 가끔 알림을 놓쳐요)</li>
+            <li>은행·카드 앱의 <b>푸시 알림은 켜 두기</b>. 알림을 읽는 방식이에요.</li>
+            <li>결제 한 번 해 보고 설정 → <b>최근 받은 알림</b>에서 확인</li></ol></div>
+          <div class="foot">권한 화면에서 "제한된 설정"이라고 막히면: 휴대폰 설정 → 애플리케이션 → 가계부 → 오른쪽 위 <b>⋮</b> → <b>제한된 설정 허용</b> 후 다시 해 보세요.</div>
+          <div class="foot">앱 버전 ${esc(NATIVE.version())}</div>`;
+      }
+      case 'apk': return `<div class="group pad"><div class="sub">안드로이드에서는 가계부 앱이 은행·카드 알림을 <b>직접 읽어서</b> 바로 넣어요.
+          MacroDroid도, 구글 시트도 필요 없어요.</div>
+          <a class="btn" href="${APK_URL}">가계부 앱(APK) 받기</a></div>
+        <div class="gtitle">설치</div>
+        <div class="group pad"><ol class="steps">
+          <li>위 버튼 → 다운로드가 끝나면 <b>열기</b></li>
+          <li>"출처를 알 수 없는 앱" 안내가 나오면 <b>설정 → 이 출처 허용</b> → 뒤로 → <b>설치</b></li>
+          <li>Play 프로텍트 경고가 나오면 <b>무시하고 설치</b> (Play 스토어에 안 올린 앱이라 나와요)</li>
+          <li>가계부 앱을 열고 설정 → <b>은행·카드 알림 읽기</b> 안내대로 권한 켜기</li></ol></div>
+        <div class="foot">이 크롬 가계부에 있는 내역을 옮기려면: 여기서 설정 → 백업 · 내보내기 → <b>백업 파일 저장</b> → 앱에서 <b>백업 불러오기</b>.</div>`;
       case 'push': return `<div class="group pad"><div class="row2"><span>카드 결제 알림</span><b class="${st.push ? 'ok' : ''}">${st.push ? '켜짐' : '꺼짐'}</b></div>
           ${st.push ? '<button class="btn" id="testPush">시험 알림 보내기</button><button class="btn line" id="pushOff">알림 끄기</button>'
             : '<button class="btn" id="pushOn">알림 켜기</button>'}</div>
@@ -829,7 +911,7 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
           <li>원래 코드를 지우고 붙여넣고 저장 → 함수 목록에서 <b>setup ▶ 실행</b> → 권한 허용.</li>
           <li><b>배포 → 새 배포 → 웹 앱</b>, 실행 계정 <b>나</b>, 액세스 <b>모든 사용자</b> → 배포.</li>
           <li>나온 웹 앱 URL을 위 칸에 붙여넣고 <b>연결 확인</b>.</li></ol></div>`;
-      case 'shortcut': if (IS_ANDROID) return androidAuto(st); return `<div class="gtitle">복사해서 쓰는 값</div>
+      case 'shortcut': if (IS_ANDROID) return `<div class="foot">더 쉬운 방법: <b>설정 → 안드로이드 앱 받기</b>. 앱이 알림을 직접 읽어서 아래 설정이 필요 없어요.</div>` + androidAuto(st); return `<div class="gtitle">복사해서 쓰는 값</div>
         <div class="group pad"><div class="sub">시트 주소 (URL 칸)</div>${copyBox('cUrl', st.url || '(구글 시트 연결을 먼저 하세요)')}
           <div class="sub">토큰 (token 칸)</div>${copyBox('cTok', st.token)}</div>
         <div class="gtitle">앱 알림 자동화 (은행·카드 앱마다 하나씩)</div>
@@ -1158,6 +1240,7 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
   }
 
   function download(name, text, type) {
+    if (NATIVE) { toast(NATIVE.saveFile(name, text, type)); return; }
     const blob = new Blob([text], { type });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = name;
@@ -1205,7 +1288,7 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
       captureDialog(txt); return;
     }
     const go = t.closest('[data-go]');
-    if (go) { tab = go.dataset.go; setSub = go.dataset.go === 'settings' ? 'sheet' : null; render(); return; }
+    if (go) { tab = go.dataset.go; setSub = go.dataset.go === 'settings' ? (NATIVE ? 'native' : 'sheet') : null; render(); return; }
     const item = t.closest('.item');
     if (item) { const e = get(Number(item.dataset.id)); if (e) editDialog(e); return; }
     const cp = t.closest('[data-copy]');
@@ -1218,6 +1301,8 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
       case 'nextMonth': if (tab === 'card') cycle = shift(cycle, 1); else month = shift(month, 1); render(); break;
       case 'syncBtn': sync({ loud: true }); break;
       case 'pushOn': enablePush(); break;
+      case 'nListen': NATIVE.openListenerSettings(); break;
+      case 'nBattery': NATIVE.openBattery(); break;
       case 'pushOff': disablePush(); break;
       case 'testPush': testPush(); break;
       case 'fab': addDialog(); break;
@@ -1299,8 +1384,10 @@ var IS_ANDROID = /Android/i.test(navigator.userAgent);
     } catch (e) { toast('백업 파일이 아니에요'); }
   });
 
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { sync(); if (NATIVE && tab === 'settings') render(); } });
   setInterval(() => { if (!document.hidden) sync(); }, 60000);
+  if (NATIVE) setInterval(() => { if (!document.hidden) pullNative(); }, 4000);
+  if (NATIVE) window.addEventListener('focus', () => { if (tab === 'settings' || !NATIVE.listenerEnabled()) render(); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 

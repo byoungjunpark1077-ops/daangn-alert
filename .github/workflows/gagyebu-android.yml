@@ -1,0 +1,55 @@
+# 가계부 안드로이드 앱(APK)을 만들어 Releases 의 'gagyebu-android' 에 올린다.
+# 받는 주소: https://github.com/byoungjunpark1077-ops/daangn-alert/releases/download/gagyebu-android/gagyebu.apk
+name: gagyebu-android
+on:
+  push:
+    branches: ['claude/sleepy-sagan-nxmlgo']
+    paths: ['gagyebu/android/**', '.github/workflows/gagyebu-android.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: gagyebu-android
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Signing key
+        env:
+          KS_B64: ${{ secrets.GAGYEBU_KEYSTORE_B64 }}
+          KS_SECRET_PASS: ${{ secrets.GAGYEBU_KEYSTORE_PASS }}
+        run: |
+          # 저장소 비밀(Secrets)에 키가 있으면 그것으로, 없으면 이번 빌드용 키를 새로 만든다
+          # (새 키로 만든 APK는 예전 APK 위에 덮어 설치되지 않는다).
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/ks.jks"; PASS="$KS_SECRET_PASS"
+          else
+            PASS=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore "$RUNNER_TEMP/ks.jks" -storepass "$PASS" -keypass "$PASS" -alias gagyebu \
+              -keyalg RSA -keysize 2048 -validity 36500 -dname CN=gagyebu
+          fi
+          echo "::add-mask::$PASS"
+          echo "KS_FILE=$RUNNER_TEMP/ks.jks" >> "$GITHUB_ENV"
+          echo "KS_PASS=$PASS" >> "$GITHUB_ENV"
+      - name: Build APK
+        working-directory: gagyebu/android
+        run: gradle --no-daemon assembleRelease
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp gagyebu/android/app/build/outputs/apk/release/app-release.apk gagyebu.apk
+          gh release view gagyebu-android >/dev/null 2>&1 || \
+            gh release create gagyebu-android --target "$GITHUB_SHA" --latest=false \
+              --title '가계부 안드로이드 앱' --notes '휴대폰에서 gagyebu.apk 를 눌러 받아 설치하세요.'
+          gh release upload gagyebu-android gagyebu.apk --clobber
+          echo "version 1.${GITHUB_RUN_NUMBER}"
