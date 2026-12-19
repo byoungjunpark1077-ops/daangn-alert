@@ -108,7 +108,7 @@ export const SPLITS = [
         M('레그 프레스', 'compound', 'plateTotal', 5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 80 }),
         M('리버스 브이 스쿼트', 'compound', 'plate', 2.5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 45 }),
         M('해머 스트렝스 불가리안 스플릿 스쿼트', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, rest: 90, weight: 5, memo: '한 다리씩' }),
-        M('레그 익스텐션', 'isolation', 'machine', 5, { sets: 4, repMin: 10, repMax: 12, rest: 75, weight: 40 }),
+        M('레그 익스텐션', 'isolation', 'machine', 7, { sets: 4, repMin: 10, repMax: 12, rest: 75, weight: 40, stack: 7, base: 5, addOn: 2 }),
       ] },
       { name: '등', goal: 'hypertrophy', memo: '', ex: [
         M('랫 풀다운', 'compound', 'machine', 7, { sets: 4, repMin: 8, repMax: 12, weight: 47, memo: '해머 스트렝스', stack: 7, addOn: 2 }),
@@ -200,14 +200,16 @@ export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().to
 /* ----- 실제로 맞출 수 있는 무게 -----
  * 핀 머신: stack(핀 한 칸 kg) + 추가판(addKg, 기본 2.5) addOn개 → k×stack + j×addKg
  *   예: 7kg 스택 + 2.5kg 추가판 2개 → 7, 9.5, 12, 14, 16.5, 19, 21 …
+ *   base(맨 윗칸 무게)가 있으면 base + k×stack + j×addKg (예: 5·12·19·26… 스택 → base 5, stack 7)
  * 그 밖: inc(증량 단위)의 배수 */
 const r2 = (v) => Math.round(v * 100) / 100;
 export function weightLadder(ex, upto) {
   const st = Number(ex.stack) || 0;
   if (ex.eq !== 'machine' || st <= 0) return null;
   const n = Math.max(0, Math.min(6, Math.round(Number(ex.addOn) || 0))), a = Number(ex.addKg) || 2.5;
+  const b = Number(ex.base) > 0 ? Number(ex.base) : 0;
   const out = new Set();
-  for (let k = 0; k * st <= upto + st; k++) for (let j = 0; j <= n; j++) out.add(r2(k * st + j * a));
+  for (let k = 0; b + k * st <= upto + st; k++) for (let j = 0; j <= n; j++) out.add(r2(b + k * st + j * a));
   return [...out].sort((x, y) => x - y);
 }
 // w보다 times단계 위의 무게
@@ -230,7 +232,7 @@ export function snapWeight(ex, w) {
   return lad.reduce((b, v) => (Math.abs(v - w) < Math.abs(b - w) ? v : b), lad[0]);
 }
 // 사람이 읽는 기구 설명
-export const stackTxt = (ex) => (weightLadder(ex, 0) ? `핀 한 칸 ${+ex.stack}kg${ex.addOn ? ` + 추가판 ${+(ex.addKg || 2.5)}kg×${ex.addOn}` : ''}` : '');
+export const stackTxt = (ex) => (weightLadder(ex, 0) ? `${+ex.base > 0 ? `맨 윗칸 ${+ex.base}kg, ` : ''}핀 한 칸 ${+ex.stack}kg${ex.addOn ? ` + 추가판 ${+(ex.addKg || 2.5)}kg×${ex.addOn}` : ''}` : '');
 
 export function roundTo(w, step) {
   if (!step) return Math.round(w * 10) / 10;

@@ -1,6 +1,6 @@
 import {
   GOALS, LEVELS, LIBRARY, EQUIPMENT, SPLITS, guessExercise, FEEL, feelToRpe, feelOf, effortTxt, uid, roundTo, makeExercise, templateProgram, dayGoal,
-  decide, suggestReps, deloadPlan, deloadDue, e1rm, sessionVolume, workSets, warmupLevels, warmupSets, snapWeight, stackTxt, adjustNext, regionOf,
+  decide, suggestReps, deloadPlan, deloadDue, e1rm, sessionVolume, workSets, warmupLevels, warmupSets, snapWeight, floorWeight, stackTxt, adjustNext, regionOf,
 } from './engine.js';
 import { PAST } from './my-history.js';
 import { generateProgram, reviewTraining, planToday, arrangeDay, recommendSession, suggestSwap } from './ai.js';
@@ -624,7 +624,7 @@ function makeEntry(it, ex0, wu, deload) {
   const w = it.weight ?? '';
   return {
     exId: ex0.id, name: ex0.name, eq: ex0.eq, memo: ex0.memo || '', type: ex0.type, wu, goal: it.goal, dayId: it.dayId,
-    plan: { sets: it.sets, repMin: ex.repMin, repMax: ex.repMax, rpe: ex.rpe, weight: ex0.weight, rest: it.rest, inc: ex0.inc, stack: ex0.stack, addOn: ex0.addOn, addKg: ex0.addKg },
+    plan: { sets: it.sets, repMin: ex.repMin, repMax: ex.repMax, rpe: ex.rpe, weight: ex0.weight, rest: it.rest, inc: ex0.inc, stack: ex0.stack, base: ex0.base, addOn: ex0.addOn, addKg: ex0.addKg },
     engine: engineVerdict(ex0), ai: it.src === 'ai' ? { key: it.key, weight: it.weight, reps: it.reps, sets: it.sets, reason: it.reason } : null, touched: false,
     sets: [...warmupSets(ex0, it.weight, wu, it.goal), ...Array.from({ length: it.sets }, (_, k) => ({ w, reps: it.repsArr?.[k] ?? it.reps, rpe: '', feel: '', done: false }))],
   };
@@ -1109,8 +1109,8 @@ function editExercise(di, xi) {
     <label>강도 (세트 끝에 힘을 얼마나 남길지)<select name="rpe">${[...new Set([...RPES, ex.rpe])].sort((a, b) => a - b).map((r) => `<option value="${r}" ${r === ex.rpe ? 'selected' : ''}>${effortTxt(r)}${r === ex.rpe && !RPES.includes(r) ? ' (지금 값)' : ''}</option>`).join('')}</select></label>
     <div class="row2">${num('inc', '증량(kg)', ex.inc, 0.5)}${num('rest', '휴식(초)', ex.rest, 15)}</div>
     <div class="stackbox" ${ex.eq === 'machine' ? '' : 'hidden'}>
-      <div class="row2">${num('stack', '핀 한 칸 무게(kg) · 비우면 증량 단위대로', ex.stack, 0.5)}${num('addOn', '2.5kg 추가판 개수', ex.addOn || '', 1)}</div>
-      <p class="muted small">예: 한 칸 7kg에 2.5kg 추가판이 2개 있으면 7 · 9.5 · 12 · 14 · 16.5 · 19 · 21…처럼 맞출 수 있는 무게로만 올리고 내려요.</p></div>
+      <div class="row3">${num('base', '맨 윗칸 무게(kg)', ex.base || '', 0.5)}${num('stack', '핀 한 칸 무게(kg) · 비우면 증량 단위대로', ex.stack, 0.5)}${num('addOn', '2.5kg 추가판 개수', ex.addOn || '', 1)}</div>
+      <p class="muted small">예: 판에 5 · 12 · 19 · 26…이라고 적혀 있으면 맨 윗칸 5, 한 칸 7이에요. 2.5kg 추가판이 2개 있으면 5 · 7.5 · 10 · 12 · 14.5 · 17 · 19…처럼 맞출 수 있는 무게로만 올리고 내려요. 판에 7 · 14 · 21…이면 맨 윗칸은 비워 두세요.</p></div>
     <button type="button" class="btn link small" data-reset>${GOALS[goal].label} 기본값으로</button>
     <p class="muted small">원판 머신은 한쪽에 꽂은 무게로 적어요(양쪽 합계 아님). 증량 단위도 한쪽 기준이에요. 기구를 바꾸면 무게 기준이 달라지니 무게를 비워서 '무게 찾기'로 다시 시작하는 걸 권해요.</p>
     <div class="btns"><button type="button" class="btn" data-move="-1">▲</button><button type="button" class="btn" data-move="1">▼</button>
@@ -1128,7 +1128,7 @@ function editExercise(di, xi) {
         weight: f.get('weight') === '' ? null : n('weight', null),
         sets: Math.max(1, n('sets', 3)), repMin, repMax: Math.max(repMin, n('repMax', repMin)),
         rpe: clamp(n('rpe', 8), 5, 10, 8), inc: Math.max(0.25, n('inc', 2.5)), rest: Math.max(0, n('rest', 90)),
-        stack: f.get('eq') === 'machine' && n('stack', 0) > 0 ? n('stack', 0) : null, addOn: Math.max(0, Math.min(6, n('addOn', 0))), addKg: ex.addKg || 2.5,
+        stack: f.get('eq') === 'machine' && n('stack', 0) > 0 ? n('stack', 0) : null, base: f.get('eq') === 'machine' && n('base', 0) > 0 ? n('base', 0) : null, addOn: Math.max(0, Math.min(6, n('addOn', 0))), addKg: ex.addKg || 2.5,
       };
       if (day.exercises[xi].weight !== ex.weight) { day.exercises[xi].failStreak = 0; day.exercises[xi].estimated = false; }
       persist(); close(); render();
@@ -1378,7 +1378,7 @@ function viewSettings() {
       <div class="btns"><button class="btn" data-act="export">📤 공유하기</button><button class="btn" data-act="copy-backup">📋 복사하기</button></div>
       <div class="btns"><label class="btn">📥 파일 불러오기<input type="file" id="import" hidden style="display:none"></label><button class="btn" data-act="paste-backup">📥 붙여넣어 불러오기</button></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v29 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v30 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1743,6 +1743,16 @@ if (S.program && !S.state.migBarInc) {
     if (x.inc === 5 && x.weight > 0 && x.weight % 5) x.weight = Math.round(x.weight / 5) * 5;
   }
   S.state.migBarInc = true; persist();
+}
+// 사용자 사진(12/19): 레그 익스텐션 스택은 5·12·19·26…(맨 윗칸 5kg, 한 칸 7kg) + 2.5kg 추가판 2개
+// (프로그램을 새로 받아 스택 정보가 없어진 경우에도 다시 채움)
+if (S.program) {
+  for (const x of [...S.program.days.flatMap((d) => d.exercises), ...(S.program.extra || [])]) if (normName(x.name) === '레그익스텐션' && x.eq === 'machine' && !x.stack) {
+    Object.assign(x, { eq: 'machine', stack: 7, base: 5, addOn: 2, addKg: 2.5, inc: 7 });
+    if (x.weight > 0) x.weight = floorWeight(x, x.weight + 0.01);
+  }
+  for (const s of [...S.sessions, ...(S.state.current ? [S.state.current] : [])]) for (const e of s.entries) if (normName(e.name) === '레그익스텐션' && e.plan) Object.assign(e.plan, { stack: 7, base: 5, addOn: 2, addKg: 2.5, inc: 7 });
+  if (!S.state.migLegExt) { S.state.migLegExt = true; persist(); }
 }
 if (S.state.current) keepAwake(true);
 render();
