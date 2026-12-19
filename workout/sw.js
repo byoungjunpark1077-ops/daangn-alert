@@ -1,5 +1,5 @@
 /* 운동 코치 서비스 워커: 오프라인 실행. API 요청(api.anthropic.com)은 건드리지 않음 */
-const CACHE = 'workout-coach-v30';
+const CACHE = 'workout-coach-v31';
 const SHELL = [
   './', 'index.html', 'app.css', 'app.js', 'engine.js', 'ai.js', 'my-history.js', 'manifest.webmanifest',
   'vendor/anthropic-sdk.mjs', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
@@ -36,4 +36,15 @@ self.addEventListener('fetch', (e) => {
     if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
     return r;
   }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+});
+
+// 휴식 알림을 누르면 앱으로 돌아가기
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const c = list.find((x) => x.url.includes('/workout/'));
+    if (c) return c.focus();
+    return self.clients.openWindow('./');
+  })());
 });

@@ -669,6 +669,35 @@ function startFromPlan() {
   };
   S.state.current = cur; S.state.flow = null; S.state.feeling = '';
   persist(); keepAwake(true); render(); window.scrollTo(0, 0);
+  if (S.state.watchRemind !== false) watchModal('start');
+}
+
+/* ----- 갤럭시 워치: 시작·종료 알림, 휴식 끝 알림(폰 알림 → 워치로 넘어가 진동) ----- */
+function watchModal(kind) {
+  const start = kind === 'start';
+  modal(`<div class="watch-pop"><div class="watch-ico">⌚</div>
+    <h2>${start ? '워치도 운동 시작!' : '워치도 운동 종료!'}</h2>
+    <p>${start ? '갤럭시 워치에서 <b>운동 → 웨이트 트레이닝</b>을 시작하세요.<br>심박수·칼로리는 삼성 헬스에, 무게·횟수는 이 앱에 남아요.' : '갤럭시 워치에서 운동을 <b>종료</b>하세요.<br>그래야 삼성 헬스에 오늘 운동 시간이 맞게 남아요.'}</p>
+    <button class="btn primary big" data-close>${start ? '시작했어요' : '종료했어요'}</button></div>`);
+}
+const notifyOk = () => 'Notification' in window && Notification.permission === 'granted';
+async function notify(title, body) {
+  if (!notifyOk()) return false;
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const opt = { body, tag: 'rest', renotify: true, vibrate: [300, 120, 300, 120, 300], icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' };
+    if (reg) await reg.showNotification(title, opt); else new Notification(title, opt);
+    return true;
+  } catch { return false; }
+}
+async function closeRestNotes() {
+  try { const reg = await navigator.serviceWorker?.getRegistration(); for (const n of (await reg?.getNotifications({ tag: 'rest' })) || []) n.close(); } catch { /* 무시 */ }
+}
+async function askNotify() {
+  if (!('Notification' in window)) { toast('이 브라우저는 알림을 못 보내요'); return false; }
+  if (Notification.permission === 'granted') return true;
+  if (Notification.permission === 'denied') { alert('알림이 막혀 있어요. 크롬(또는 앱) 설정 → 사이트 설정 → 알림에서 이 사이트를 허용으로 바꿔 주세요.'); return false; }
+  return (await Notification.requestPermission()) === 'granted';
 }
 
 // 부위에 맞는 종목 후보 (프로그램 + 따로 보관한 종목), 지금 빼고 싶은 것 제외
@@ -928,6 +957,7 @@ function finishSession() {
 
 function showSummary(sess) {
   modal(`<h2>수고했어요! 💪</h2>
+    ${S.state.watchRemind !== false ? '<div class="watch-end">⌚ 갤럭시 워치에서도 <b>운동 종료</b>를 누르세요</div>' : ''}
     <p class="muted">${esc(sess.dayName)} · 볼륨 ${sessionVolume(sess).toLocaleString()}kg<br>다음 ${esc(sess.dayName)} 운동 처방이 정해졌어요.</p>
     <label class="memo-after">📝 오늘 운동 메모 (다음 운동 때 AI가 읽어요)<textarea id="sum-note" rows="3" placeholder="예: 전체적으로 쉬웠음 / 무릎이 살짝 불편 / 랫풀다운 그립 넓게가 더 좋았음"></textarea></label>
     <div class="decisions">${sess.entries.filter((e) => e.decision).map((e) => {
@@ -950,7 +980,8 @@ function startTimer(sec) {
   stopTimer();
   let bar = document.getElementById('rest-bar');
   if (!bar) { bar = document.createElement('div'); bar.id = 'rest-bar'; document.body.append(bar); }
-  timer = { end: Date.now() + sec * 1000 };
+  timer = { end: Date.now() + sec * 1000, label: nextSetLabel() };
+  closeRestNotes();
   const tick = () => {
     if (!timer) return;
     const left = Math.max(0, Math.round((timer.end - Date.now()) / 1000));
@@ -959,7 +990,7 @@ function startTimer(sec) {
       ? '<b>다음 세트!</b><button data-t="close">닫기</button>'
       : `<span>휴식</span><b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b>
          <button data-t="-15">−15</button><button data-t="+15">+15</button><button data-t="close">건너뛰기</button>`;
-    if (left === 0 && !timer.rang) { timer.rang = true; ring(); }
+    if (left === 0 && !timer.rang) { timer.rang = true; ring(); if (S.state.restNotify) notify('다음 세트! 💪', timer.label || '휴식 끝났어요'); }
     if (left > 0) timer.h = setTimeout(tick, 250);
   };
   bar.onclick = (e) => {
@@ -968,6 +999,16 @@ function startTimer(sec) {
     timer.end += Number(t) * 1000; clearTimeout(timer.h); timer.rang = false; tick();
   };
   tick();
+}
+// 알림에 적을 다음 할 세트: '랫 풀다운 47kg × 10회 (3/4세트)'
+function nextSetLabel() {
+  const c = S.state.current; if (!c) return '';
+  for (const e of c.entries) {
+    const i = e.sets.findIndex((x) => !x.done); if (i < 0) continue;
+    const x = e.sets[i]; const work = e.sets.filter((y) => !y.warmup); const wi = work.indexOf(x);
+    return `${e.name} ${x.w ? `${kg(Number(x.w))} × ` : ''}${x.reps ? `${x.reps}회` : ''}${x.warmup ? ' (웜업)' : wi >= 0 ? ` (${wi + 1}/${work.length}세트)` : ''}`;
+  }
+  return '모든 세트 끝! 운동 끝내기를 누르세요';
 }
 function stopTimer() { if (timer) clearTimeout(timer.h); timer = null; document.getElementById('rest-bar')?.remove(); }
 let audioCtx = null;
@@ -1367,6 +1408,11 @@ function viewSettings() {
     <section class="card"><h3>디로드</h3>
       <p class="muted small">${LEVELS[S.profile.level].label}는 약 ${LEVELS[S.profile.level].deloadEvery}주마다 권해요. 지금까지 ${S.state.sessionsSinceDeload || 0}회 운동.</p>
       ${S.state.deloadLeft ? '<button class="btn" data-act="end-deload">디로드 끝내기</button>' : `<button class="btn" data-act="start-deload">지금 디로드 시작 (${S.profile.days}회)</button>`}</section>
+    <section class="card"><h3>⌚ 갤럭시 워치</h3>
+      <label class="checkline"><input type="checkbox" id="watch-remind" ${S.state.watchRemind !== false ? 'checked' : ''}> 운동 시작·끝낼 때 "워치도 시작/종료하세요" 알려 주기</label>
+      <label class="checkline"><input type="checkbox" id="rest-notify" ${S.state.restNotify && notifyOk() ? 'checked' : ''}> 휴식이 끝나면 알림 보내기 (워치가 진동해요)</label>
+      <p class="muted small">휴식 알림이 워치로 오게 하려면 폰의 <b>Galaxy Wearable</b> 앱 → <b>워치 설정 → 알림</b>에서 ① 이 앱을 연 브라우저(크롬 등)를 켜고 ② <b>"폰 사용 중에도 알림 표시"</b>를 켜 주세요. 이 앱은 운동 중에 화면을 켜 두기 때문에 이걸 안 켜면 워치로 안 넘어가요.</p>
+      <button class="btn" data-act="test-notify">🔔 알림 시험 (5초 뒤)</button></section>
     <section class="card"><h3>웜업 세트</h3>
       <label class="checkline"><input type="checkbox" id="warm-auto" ${S.state.warmups !== false ? 'checked' : ''}> 운동 시작할 때 웜업 세트 자동으로 넣기</label>
       <p class="muted small">그날 첫 복합운동은 작업 무게의 50%×10 → 70%×6 (근력 목표면 85%×3 추가), 새 부위로 넘어갈 때 첫 복합운동은 60%×6 한 세트. 고립운동과 10kg 미만은 생략. 웜업은 증량 판단·볼륨에서 빠져요.</p></section>
@@ -1378,7 +1424,7 @@ function viewSettings() {
       <div class="btns"><button class="btn" data-act="export">📤 공유하기</button><button class="btn" data-act="copy-backup">📋 복사하기</button></div>
       <div class="btns"><label class="btn">📥 파일 불러오기<input type="file" id="import" hidden style="display:none"></label><button class="btn" data-act="paste-backup">📥 붙여넣어 불러오기</button></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v30 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v31 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1393,6 +1439,14 @@ function afterRender() {
   if (gs) gs.onclick = () => {
     S.profile.gym = [...new Set($('#gym').value.split(/\n|,/).map((x) => x.trim()).filter(Boolean))];
     persist(); toast(`헬스장 기구 ${S.profile.gym.length}개 저장`); render();
+  };
+  const wr = $('#watch-remind');
+  if (wr) wr.onchange = () => { S.state.watchRemind = wr.checked; persist(); };
+  const rn = $('#rest-notify');
+  if (rn) rn.onchange = async () => {
+    const ok = rn.checked ? await askNotify() : false;
+    S.state.restNotify = rn.checked && ok; rn.checked = S.state.restNotify; persist();
+    if (S.state.restNotify) toast('휴식이 끝나면 알림을 보낼게요');
   };
   const warm = $('#warm-auto');
   if (warm) warm.onchange = () => { S.state.warmups = warm.checked; persist(); };
@@ -1496,6 +1550,7 @@ app.addEventListener('click', (e) => {
     case 'import-past': importPast(true); break;
     case 'rest': unlockAudio(); startTimer(Number(t.dataset.sec)); break;
     case 'finish': finishSession(); break;
+    case 'test-notify': askNotify().then((ok) => { if (!ok) return; toast('5초 뒤에 알림이 와요. 워치를 보세요'); setTimeout(() => notify('알림 시험 ⌚', '워치가 울리면 준비 끝!'), 5000); }); break;
     case 'cancel-session': if (confirm('이번 운동 기록을 버릴까요?')) { S.state.current = null; persist(); stopTimer(); keepAwake(false); render(); } break;
     case 'start-deload': S.state.deloadLeft = Number(S.profile.days) || 3; persist(); toast('디로드 주간 시작'); render(); break;
     case 'skip-deload': S.state.sessionsSinceDeload = Math.max(0, (S.state.sessionsSinceDeload || 0) - Number(S.profile.days)); persist(); render(); break;
