@@ -38,6 +38,7 @@ export const EQUIPMENT = {
   kettlebell: { label: '케틀벨', step: 4 },
   machine: { label: '머신(핀 꽂는)', step: 5 }, // 핀 한 칸 무게·추가판은 종목마다 stack/addOn으로
   plate: { label: '원판 머신 · 한쪽 무게', step: 2.5, perSide: true }, // 무게는 한쪽에 꽂은 원판 기준
+  plateTotal: { label: '원판 머신 · 양쪽 합계', step: 5 }, // 레그 프레스처럼 양쪽 원판을 합쳐서 적는 머신 (양쪽 2.5씩 = 5)
   cable: { label: '케이블', step: 2.5 },
   smith: { label: '스미스머신', step: 2.5 },
   bodyweight: { label: '맨몸(+중량)', step: 2.5 },
@@ -104,7 +105,7 @@ export const SPLITS = [
   {
     id: 'my-machine', label: '내 머신 루틴: 하체 / 등 / 가슴 / 어깨 / 이두 / 삼두', desc: '날마다 부위를 골라서 · 지금 하는 종목과 무게로 시작 · 하체는 근력, 상체는 근비대', days: [
       { name: '하체', goal: 'strength', memo: '근력 향상 + 하체를 잘 쓰기', ex: [
-        M('레그 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 80 }),
+        M('레그 프레스', 'compound', 'plateTotal', 5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 80 }),
         M('리버스 브이 스쿼트', 'compound', 'plate', 2.5, { sets: 4, repMin: 6, repMax: 8, rest: 150, weight: 45 }),
         M('해머 스트렝스 불가리안 스플릿 스쿼트', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, rest: 90, weight: 5, memo: '한 다리씩' }),
         M('레그 익스텐션', 'isolation', 'machine', 5, { sets: 4, repMin: 10, repMax: 12, rest: 75, weight: 40 }),
@@ -258,7 +259,8 @@ export function guessExercise(name) {
   else if (/바벨|데드리프트|백스쿼트|프론트스쿼트/.test(n)) eq = 'barbell';
   else if (/스미스/.test(n)) eq = 'smith';
   else if (/케이블|푸시다운|페이스풀|풀다운/.test(n) && !/해머|머신|원암/.test(n)) eq = 'cable';
-  else if (/해머|원판|레그프레스|브이스쿼트|핵스쿼트|펜듈럼|T바/.test(n)) eq = 'plate';
+  else if (/레그프레스/.test(n)) eq = 'plateTotal';
+  else if (/해머|원판|브이스쿼트|핵스쿼트|펜듈럼|T바/.test(n)) eq = 'plate';
   else if (/풀업|친업|딥스/.test(n)) eq = 'bodyweight';
   const lower = /(스쿼트|레그|런지|데드|힙|카프|스텝업|어브덕|어덕|글루트)/.test(n);
   const inc = lower && eq === 'barbell' && !iso ? 5 : STEP[eq]; // 원판 머신은 한쪽 2.5kg씩

@@ -1378,7 +1378,7 @@ function viewSettings() {
       <div class="btns"><button class="btn" data-act="export">📤 공유하기</button><button class="btn" data-act="copy-backup">📋 복사하기</button></div>
       <div class="btns"><label class="btn">📥 파일 불러오기<input type="file" id="import" hidden style="display:none"></label><button class="btn" data-act="paste-backup">📥 붙여넣어 불러오기</button></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v27 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v28 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1723,6 +1723,17 @@ if (S.program && !S.state.migBack2) {
   // 등에 원래 있던(안 했던) 데드리프트·바벨 로우·원 암 덤벨 로우도 '지난번 그대로'에 나오게
   if (back) { const now = new Date().toISOString(); for (const x of back.exercises) if (/데드리프트|^바벨로우$|^원암덤벨로우$/.test(normName(x.name))) x.addedAt = now; }
   S.state.migBack2 = true; persist();
+}
+// 사용자 확인(12/19): 레그 프레스 무게는 한쪽이 아니라 양쪽 합계 → 기구를 '원판 머신 · 양쪽 합계'(5kg 단위)로, 무게는 그대로(5kg 단위로 맞춤)
+if (S.program && !S.state.migLegTotal) {
+  const isIt = (n) => normName(n) === '레그프레스';
+  for (const x of [...S.program.days.flatMap((d) => d.exercises), ...(S.program.extra || [])]) if (isIt(x.name)) {
+    x.eq = 'plateTotal'; x.inc = 5; x.stack = null; x.addOn = 0;
+    if (x.weight > 0 && x.weight % 5) x.weight = Math.floor(x.weight / 5) * 5;
+  }
+  for (const s of [...S.sessions, ...(S.state.current ? [S.state.current] : [])]) for (const e of s.entries) if (isIt(e.name)) { e.eq = 'plateTotal'; if (e.plan) { e.plan.inc = 5; e.plan.stack = null; e.plan.addOn = 0; } }
+  for (const it of (S.state.flow?.plan?.items || [])) if (isIt(it.name || findEx(it.exId)?.name || '') && it.weight % 5) it.weight = Math.floor(it.weight / 5) * 5;
+  S.state.migLegTotal = true; persist();
 }
 if (S.state.current) keepAwake(true);
 render();
