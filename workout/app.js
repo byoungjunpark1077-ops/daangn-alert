@@ -526,7 +526,10 @@ function lastSessionExercises(dayId) {
       .map((e) => findEx(e.exId)).filter(Boolean);
     if (!list.length) continue;
     const added = d.exercises.filter((x) => x.addedAt && x.addedAt > s.date && !list.includes(x));
-    return [...new Set([...list, ...added])];
+    // 새로 넣은 종목은 프로그램에서의 자리로 (예: 데드리프트를 맨 앞에 넣었으면 맨 앞)
+    const out = [...list];
+    for (const x of added) out.splice(Math.min(d.exercises.indexOf(x), out.length), 0, x);
+    return [...new Set(out)];
   }
   return [];
 }
@@ -569,7 +572,7 @@ async function aiNewPlan(f, deload) {
   const today = new Date();
   const pool = allExercises().map((ex) => ({
     id: ex.id, name: ex.name, equipment: EQUIPMENT[ex.eq]?.label || ex.eq, part: dayOfEx(ex.id)?.name || '', memo: ex.memo || undefined,
-    weight: ex.weight, stack: stackTxt(ex) || undefined,
+    weight: ex.weight, range: `${ex.repMin}–${ex.repMax}회`, stack: stackTxt(ex) || undefined,
     recent: historyFor(ex.id).slice(0, 2).map((h) => `${Math.round((today - new Date(h.date)) / 86400000)}일 전: ${setsTxt(h.sets)}`),
   }));
   const out = await recommendSession({ apiKey: S.apiKey, profile: S.profile, parts, pool, feeling: S.state.feeling, request: f.request, deload, notes: notesForAi() });
@@ -1368,7 +1371,7 @@ function viewSettings() {
       <div class="btns"><button class="btn" data-act="export">📤 공유하기</button><button class="btn" data-act="copy-backup">📋 복사하기</button></div>
       <div class="btns"><label class="btn">📥 파일 불러오기<input type="file" id="import" hidden style="display:none"></label><button class="btn" data-act="paste-backup">📥 붙여넣어 불러오기</button></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v25 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v26 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1675,6 +1678,33 @@ if (S.program && !S.state.migHalfRear) {
 if (S.program && !S.state.migReps812) {
   for (const d of S.program.days) if (dayGoal(d, S.profile) === 'hypertrophy') for (const x of d.exercises) if (x.type !== 'isolation' && x.repMin === 6 && x.repMax === 10) { x.repMin = 8; x.repMax = 12; }
   S.state.migReps812 = true; persist();
+}
+// 사용자 요청(12/19): 등은 무겁게·적은 횟수가 잘 맞았음 → 데드리프트 3~5, 바벨 로우·원 암 덤벨 로우 5~8, 랫 풀다운·시티드 케이블 로우 8~12
+if (S.program && !S.state.migBack1) {
+  const back = S.program.days.find((d) => normName(d.name) === '등');
+  if (back) {
+    const now = new Date().toISOString();
+    const find = (re) => [...back.exercises, ...(S.program.extra || [])].find((x) => re.test(normName(x.name)));
+    const want = [
+      ['deadlift', /데드리프트/, '데드리프트', 3, 5, 3, 180],
+      ['row', /^바벨로우$/, '바벨 로우', 5, 8, 3, 150],
+      ['dbrow', /^원암덤벨로우$/, '원 암 덤벨 로우', 5, 8, 3, 120],
+    ];
+    want.forEach(([lib, re, name, lo, hi, sets, rest], i) => {
+      let ex = find(re);
+      if (!ex) {
+        ex = makeExercise(lib, S.profile, { name, addedAt: now, memo: lib === 'dbrow' ? '한 팔 기준 · 덤벨 한 개 무게' : '' }, 'hypertrophy');
+        back.exercises.splice(i, 0, ex); addToGym([name]);
+        S.state.removedNames = (S.state.removedNames || []).filter((x) => x !== normName(name));
+      } else if (!back.exercises.includes(ex)) { S.program.extra = S.program.extra.filter((x) => x !== ex); back.exercises.splice(i, 0, ex); }
+      Object.assign(ex, { repMin: lo, repMax: hi, sets, rest });
+    });
+    for (const re of [/^랫풀다운$/, /^시티드케이블로우$/]) { const ex = find(re); if (ex) Object.assign(ex, { repMin: 8, repMax: 12 }); }
+    const note = '무거운 무게·적은 횟수가 근성장에 잘 맞았음(사용자 경험). 데드리프트 3~5회, 바벨 로우·원 암 덤벨 로우 5~8회, 랫 풀다운·시티드 케이블 로우 8~12회';
+    if (!(back.memo || '').includes('데드리프트 3~5')) back.memo = back.memo ? `${back.memo} / ${note}` : note;
+    back.orderNote = ''; back.orderReasons = {};
+  }
+  S.state.migBack1 = true; persist();
 }
 if (S.state.current) keepAwake(true);
 render();
