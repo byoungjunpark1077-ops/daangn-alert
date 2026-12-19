@@ -523,7 +523,7 @@ function lastSessionExercises(dayId) {
     const only = (s.dayIds || [s.dayId]).length === 1 && (s.dayIds || [s.dayId])[0] === dayId;
     const list = s.entries.filter((e) => e.sets.some((x) => x.done && !x.warmup))
       .filter((e) => e.dayId === dayId || own.has(e.exId) || (only && !dayOfEx(e.exId)))
-      .map((e) => findEx(e.exId)).filter(Boolean);
+      .map((e) => findEx(e.exId)).filter((x) => x && !x.benched);
     if (!list.length) continue;
     const added = d.exercises.filter((x) => x.addedAt && x.addedAt > s.date && !list.includes(x));
     // 새로 넣은 종목은 프로그램에서의 자리로 (예: 데드리프트를 맨 앞에 넣었으면 맨 앞)
@@ -910,6 +910,7 @@ function finishSession() {
     const sets = e.sets.map((s) => ({ ...s, w: Number(s.w) || 0, reps: Number(s.reps) || 0, rpe: s.rpe ? Number(s.rpe) : null }));
     e.sets = sets;
     if (!ex) continue;
+    if (ex.benched && !e.swappedFrom && sets.some((x) => x.done && !x.warmup)) delete ex.benched; // 직접 넣어서 했으면 다시 '지난번 그대로'에 나옴
     const d = decide({ ...ex, sets: e.plan.sets }, sets, { deload: cur.deload });
     if (d.nextWeight == null && workSets(sets).length) d.nextWeight = workSets(sets)[0].w;
     e.decision = d;
@@ -1138,7 +1139,7 @@ function editExercise(di, xi) {
       if (![...form.rpe.options].some((o) => Number(o.value) === d.rpe)) form.rpe.add(new Option(effortTxt(d.rpe), d.rpe));
       form.rpe.value = String(d.rpe);
     };
-    m.querySelector('[data-del]').onclick = () => { if (confirm(`${ex.name}을(를) 뺄까요?`)) { day.exercises.splice(xi, 1); S.state.removedNames = [...new Set([...(S.state.removedNames || []), normName(ex.name)])]; persist(); close(); render(); } };
+    m.querySelector('[data-del]').onclick = () => { if (confirm(`${ex.name}을(를) 프로그램에서 뺄까요? (기록과 무게는 남고, 헬스장 기구로 남아 대체 운동으로 나와요)`)) { benchExercise(day, xi); persist(); close(); render(); } };
     m.querySelectorAll('[data-move]').forEach((b) => b.onclick = () => {
       const list = day.exercises; const to = xi + Number(b.dataset.move);
       if (to < 0 || to >= list.length) return;
@@ -1285,6 +1286,12 @@ function gymSection() {
     <button class="btn" id="gym-save">저장 (${g.length}개)</button></section>`;
 }
 const addToGym = (names) => { S.profile.gym = [...new Set([...(S.profile.gym || []), ...names])]; };
+// 프로그램에서 빼기: 기록·무게는 그대로 따로 보관하고 헬스장 기구 목록에도 남겨서 '다른 걸로 바꾸기' 대체 운동으로 씀
+function benchExercise(day, xi) {
+  const [ex] = day.exercises.splice(xi, 1); if (!ex) return;
+  ex.benched = true; delete ex.addedAt;
+  (S.program.extra ||= []).push(ex); addToGym([ex.name]);
+}
 
 function viewCoach() {
   if (!S.apiKey) return `<header class="top"><h2>✨ AI 트레이너</h2></header>
@@ -1371,7 +1378,7 @@ function viewSettings() {
       <div class="btns"><button class="btn" data-act="export">📤 공유하기</button><button class="btn" data-act="copy-backup">📋 복사하기</button></div>
       <div class="btns"><label class="btn">📥 파일 불러오기<input type="file" id="import" hidden style="display:none"></label><button class="btn" data-act="paste-backup">📥 붙여넣어 불러오기</button></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v26 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v27 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1497,8 +1504,8 @@ app.addEventListener('click', (e) => {
     case 'edit-ex': editExercise(Number(dayEl.dataset.di), Number(t.dataset.xi)); break;
     case 'add-ex': editExercise(Number(dayEl.dataset.di), null); break;
     case 'del-ex': { const d = S.program.days[Number(dayEl.dataset.di)]; const xi = Number(t.dataset.xi); const ex = d.exercises[xi];
-      if (!confirm(`${ex.name}을(를) ${d.name}에서 삭제할까요? (지난 기록은 남아요)`)) break;
-      d.exercises.splice(xi, 1); S.state.removedNames = [...new Set([...(S.state.removedNames || []), normName(ex.name)])]; persist(); render(); toast(`${ex.name} 삭제했어요`); break; }
+      if (!confirm(`${ex.name}을(를) ${d.name} 프로그램에서 뺄까요? (기록과 무게는 남고, 헬스장 기구로 남아 대체 운동으로 나와요)`)) break;
+      benchExercise(d, xi); persist(); render(); toast(`${ex.name} 뺐어요 · 대체 운동으로 남겨 뒀어요`); break; }
     case 'order-day': reorderDay(S.program.days[Number(dayEl.dataset.di)].id); break;
     case 'undo-order': undoOrder(S.program.days[Number(dayEl.dataset.di)].id); break;
     case 'add-day': S.program.days.push({ id: uid(), name: `부위 ${S.program.days.length + 1}`, goal: S.profile.goal, memo: '', exercises: [] }); persist(); render(); break;
@@ -1705,6 +1712,17 @@ if (S.program && !S.state.migBack1) {
     back.orderNote = ''; back.orderReasons = {};
   }
   S.state.migBack1 = true; persist();
+}
+// 사용자 요청(12/19): 등의 해머 머신 3개는 프로그램에서 빼고 헬스장 기구(대체 운동)로만
+if (S.program && !S.state.migBack2) {
+  const back = S.program.days.find((d) => normName(d.name) === '등');
+  if (back) for (const re of [/원암프론트랫풀다운/, /mts원암로우/, /원암와이드풀다운/]) {
+    const xi = back.exercises.findIndex((x) => re.test(normName(x.name)));
+    if (xi >= 0) benchExercise(back, xi);
+  }
+  // 등에 원래 있던(안 했던) 데드리프트·바벨 로우·원 암 덤벨 로우도 '지난번 그대로'에 나오게
+  if (back) { const now = new Date().toISOString(); for (const x of back.exercises) if (/데드리프트|^바벨로우$|^원암덤벨로우$/.test(normName(x.name))) x.addedAt = now; }
+  S.state.migBack2 = true; persist();
 }
 if (S.state.current) keepAwake(true);
 render();
