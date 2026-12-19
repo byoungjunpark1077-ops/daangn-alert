@@ -48,9 +48,9 @@ const STEP = Object.fromEntries(Object.entries(EQUIPMENT).map(([k, v]) => [k, v.
 
 // type: compound(다관절) / isolation(단관절), body: upper / lower
 export const LIBRARY = [
-  { id: 'squat', name: '바벨 백스쿼트', type: 'compound', body: 'lower', eq: 'barbell', inc: 5 },
-  { id: 'deadlift', name: '컨벤셔널 데드리프트', type: 'compound', body: 'lower', eq: 'barbell', inc: 5 },
-  { id: 'rdl', name: '루마니안 데드리프트', type: 'compound', body: 'lower', eq: 'barbell', inc: 5 },
+  { id: 'squat', name: '바벨 백스쿼트', type: 'compound', body: 'lower', eq: 'barbell', inc: 2.5 },
+  { id: 'deadlift', name: '컨벤셔널 데드리프트', type: 'compound', body: 'lower', eq: 'barbell', inc: 2.5 },
+  { id: 'rdl', name: '루마니안 데드리프트', type: 'compound', body: 'lower', eq: 'barbell', inc: 2.5 },
   { id: 'legpress', name: '레그 프레스', type: 'compound', body: 'lower', eq: 'machine', inc: 10 },
   { id: 'bss', name: '불가리안 스플릿 스쿼트', type: 'compound', body: 'lower', eq: 'dumbbell', inc: 2 },
   { id: 'hipthrust', name: '바벨 힙 쓰러스트', type: 'compound', body: 'lower', eq: 'barbell', inc: 5 },
@@ -77,7 +77,7 @@ export const LIBRARY = [
   { id: 'mtsrow', name: '해머 스트렝스 MTS 원 암 로우', type: 'compound', body: 'upper', eq: 'plate', inc: 2.5 },
   { id: 'rearmachine', name: '벤트 오버 레터럴 레이즈 머신', type: 'isolation', body: 'upper', eq: 'plate', inc: 2.5 },
   { id: 'dbshoulder', name: '덤벨 숄더 프레스', type: 'compound', body: 'upper', eq: 'dumbbell', inc: 2 },
-  { id: 'row', name: '바벨 로우', type: 'compound', body: 'upper', eq: 'barbell', inc: 2.5 },
+  { id: 'row', name: '바벨 로우', type: 'compound', body: 'upper', eq: 'barbell', inc: 5 },
   { id: 'latpull', name: '랫 풀다운', type: 'compound', body: 'upper', eq: 'cable', inc: 5 },
   { id: 'cablerow', name: '시티드 케이블 로우', type: 'compound', body: 'upper', eq: 'cable', inc: 5 },
   { id: 'dbrow', name: '원암 덤벨 로우', type: 'compound', body: 'upper', eq: 'dumbbell', inc: 2 },
@@ -263,7 +263,8 @@ export function guessExercise(name) {
   else if (/해머|원판|브이스쿼트|핵스쿼트|펜듈럼|T바/.test(n)) eq = 'plate';
   else if (/풀업|친업|딥스/.test(n)) eq = 'bodyweight';
   const lower = /(스쿼트|레그|런지|데드|힙|카프|스텝업|어브덕|어덕|글루트)/.test(n);
-  const inc = lower && eq === 'barbell' && !iso ? 5 : STEP[eq]; // 원판 머신은 한쪽 2.5kg씩
+  // 사용자 헬스장: 바벨 스쿼트·데드리프트만 1.25kg 원판이 있어 합계 2.5kg씩, 다른 바벨은 2.5kg 원판뿐이라 합계 5kg씩
+  const inc = eq === 'barbell' ? (/스쿼트|데드/.test(n) ? 2.5 : 5) : STEP[eq]; // 원판 머신은 한쪽 2.5kg씩
   return { name: name.trim(), type: iso ? 'isolation' : 'compound', eq, inc, body: lower ? 'lower' : 'upper' };
 }
 

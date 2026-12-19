@@ -1378,7 +1378,7 @@ function viewSettings() {
       <div class="btns"><button class="btn" data-act="export">📤 공유하기</button><button class="btn" data-act="copy-backup">📋 복사하기</button></div>
       <div class="btns"><label class="btn">📥 파일 불러오기<input type="file" id="import" hidden style="display:none"></label><button class="btn" data-act="paste-backup">📥 붙여넣어 불러오기</button></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v28 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v29 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1734,6 +1734,15 @@ if (S.program && !S.state.migLegTotal) {
   for (const s of [...S.sessions, ...(S.state.current ? [S.state.current] : [])]) for (const e of s.entries) if (isIt(e.name)) { e.eq = 'plateTotal'; if (e.plan) { e.plan.inc = 5; e.plan.stack = null; e.plan.addOn = 0; } }
   for (const it of (S.state.flow?.plan?.items || [])) if (isIt(it.name || findEx(it.exId)?.name || '') && it.weight % 5) it.weight = Math.floor(it.weight / 5) * 5;
   S.state.migLegTotal = true; persist();
+}
+// 사용자 헬스장(12/19): 스쿼트·데드리프트만 1.25kg 원판(합계 2.5kg씩), 다른 바벨은 2.5kg 원판뿐(합계 5kg씩)
+if (S.program && !S.state.migBarInc) {
+  for (const x of [...S.program.days.flatMap((d) => d.exercises), ...(S.program.extra || [])]) {
+    if (x.eq !== 'barbell') continue;
+    x.inc = /스쿼트|데드/.test(normName(x.name)) ? 2.5 : 5;
+    if (x.inc === 5 && x.weight > 0 && x.weight % 5) x.weight = Math.round(x.weight / 5) * 5;
+  }
+  S.state.migBarInc = true; persist();
 }
 if (S.state.current) keepAwake(true);
 render();
