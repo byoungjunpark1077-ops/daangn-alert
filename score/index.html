@@ -454,7 +454,7 @@ textarea{width:100%;min-height:46vh;font-family:var(--mono);font-size:.8rem;line
 
 <div id="hiddenRender" aria-hidden="true"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/abcjs@6.6.4/dist/abcjs-basic-min.js"></script>
+<script src="abcjs-6.6.4-p1.js"></script>
 <script>
 (() => {
 const $ = id => document.getElementById(id);
@@ -559,6 +559,9 @@ function pinLineKeys(abc, skipVoice){
       else if(!/^[A-Za-z]:/.test(l) && !/^%/.test(l) && l.trim()){
         const vm = l.match(/^\s*\[V:\s*([^\]\s]+)[^\]]*\]\s*/); if(vm) cur = vm[1];
         const v = cur || "_"; if(!(v in vkey)) vkey[v] = global;
+        // a line that opens with its own key change needs no pin (a pin of the old key would draw both signatures)
+        const lead = l.slice(vm ? vm[0].length : 0).match(/^\s*\[K:([^\]]*)\]/), leadKey = lead && keyPart(lead[1]);
+        if(leadKey){ vkey[v] = leadKey; global = leadKey; }
         if(vkey[v] !== global && !(skipVoice && skipVoice.test(v))){
           const at = vm ? vm[0].length : 0, txt = `[K:${vkey[v]} clef=${vclef[v] || "treble"}${voct[v] ? " octave=" + voct[v] : ""}] `;
           line = l.slice(0, at) + txt + l.slice(at); inserts.push([pos + at, txt.length]);
@@ -1113,8 +1116,48 @@ function tidyClefMarkers(abc){
   try{ const n = voicesOf(abc).length; for(let si = 0; si < n; si++) out = setRangeClef(out, si, 1, 0, "tenor"); }catch(e){ return abc; }
   return out;
 }
+// Key changes: abcjs draws a key change written at the very end of a line as naturals plus too many sharps,
+// and a key change written twice (inline and again as a K: line, as happens where read pages are joined)
+// as two signatures. Move each line-end key change to the start of that voice's next line, fold plain
+// mid-tune K: lines into the voices, and drop page-join leftovers (repeated %%score and voice declarations).
+function tidyKeyChanges(abc){
+  const lines = abc.split("\n"), kIdx = lines.findIndex(l => /^K:/.test(l)); if(kIdx < 0) return abc;
+  const vs = voicesOf(abc), single = vs[0].id === "_", ids = vs.map(v => v.id);
+  let cur = single ? "_" : vs[0].id, scoreSeen = false;
+  const pending = {}, decl = {}, out = [], lastMusic = {};
+  const nextReal = i => { for(let j = i + 1; j < lines.length; j++){ if(lines[j].trim() && !/^%(?!%)/.test(lines[j])) return lines[j]; } return ""; };
+  lines.forEach((l, i) => {
+    if(i <= kIdx){
+      let m; if((m = l.match(/^V:\s*(\S+)(.*)$/))) (decl[m[1]] = decl[m[1]] || new Set()).add(m[2].trim());
+      if(/^%%(score|staves)/.test(l)) scoreSeen = true;
+      out.push(l); return;
+    }
+    if(/^%%(score|staves)/.test(l)){ if(scoreSeen) return; scoreSeen = true; out.push(l); return; }
+    let m;
+    if((m = l.match(/^K:\s*(.*)$/)) && keyPart(m[1]) && m[1].trim() === keyPart(m[1])){
+      ids.forEach(id => { if(!pending[id]) pending[id] = `[K:${m[1].trim()}]`; }); return;
+    }
+    if((m = l.match(/^V:\s*(\S+)(.*)$/))){
+      const id = m[1], rest = m[2].trim(), set = decl[id] || (decl[id] = new Set());
+      if(rest && set.has(rest) && /^V:/.test(nextReal(i))) return;   // the same declaration again, right before another voice line
+      if(rest) set.add(rest);
+      cur = id; out.push(l); return;
+    }
+    if(/^[A-Za-z]:/.test(l) || /^%/.test(l) || !l.trim()){ out.push(l); return; }
+    const vm = l.match(/^\s*\[V:\s*([^\]\s]+)[^\]]*\]\s*/), v = single ? "_" : (vm ? vm[1] : cur); if(vm) cur = vm[1];
+    const pre = vm ? vm[0] : "";
+    let body = l.slice(pre.length);
+    if(pending[v]){ if(!/^\s*\[K:/.test(body)) body = pending[v] + " " + body; delete pending[v]; }
+    const t = body.match(/([|\]]\s*)(\[K:[^\]]*\])\s*$/);
+    if(t && keyPart(t[2].slice(3, -1))){ body = body.slice(0, t.index) + t[1].trimEnd(); pending[v] = t[2]; }
+    lastMusic[v] = out.length; out.push(pre + body);
+  });
+  Object.entries(pending).forEach(([v, k]) => { if(lastMusic[v] != null) out[lastMusic[v]] += k; });   // a change on the very last line stays where it was
+  return out.join("\n");
+}
 function cleanupAbc(abc){
   let out = abc;
+  try{ out = tidyKeyChanges(out); }catch(e){}
   if(/\[K:\s*clef=[^\]]*\]\s*\[K:\s*clef=/.test(abc) || /\[K:\s*clef=/.test(abc)) out = tidyClefMarkers(out);
   try{ out = moveTrailingHairpins(out); }catch(e){}
   try{ out = autoClefs(out); }catch(e){}
@@ -1709,7 +1752,8 @@ $("readBtn").onclick = async () => {
 };
 $("stopBtn").onclick = () => ctl?.abort();
 function loadFromPages(){
-  const merged = recogAbc(); if(!merged) return;
+  let merged = recogAbc(); if(!merged) return;
+  try{ merged = tidyKeyChanges(merged); }catch(e){}
   if(active !== 0) switchDoc(0, true);
   if(score !== merged){ undoStack.push({abc: score, sel: null}); redoStack = []; }
   score = merged; isExample = false; sel = null; part = ""; viewMode = "doc";

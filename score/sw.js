@@ -1,7 +1,7 @@
 /* 악보 앱 서비스 워커 (범위: score/). 앱 화면과 악보 도구(CDN)를 담아 두어 인터넷이 없어도 열린다.
    Claude API 요청(api.anthropic.com)은 건드리지 않는다. */
-const CACHE = 'score-app-v5';
-const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+const CACHE = 'score-app-v6';
+const SHELL = ['./', 'index.html', 'abcjs-6.6.4-p1.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const CDN = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', (e) => {
