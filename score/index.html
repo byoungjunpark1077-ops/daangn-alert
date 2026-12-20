@@ -769,7 +769,7 @@ function render(keepPlaying){
   if(!v.text.trim()){ host.innerHTML = '<div class="empty">악보가 비어 있습니다.</div>'; afterRender(); return; }
   const cond = (condenseOn && !noCondense && !origOn) ? condenseRests(v.text) : {text: v.text, edits: []};
   const pin = pinLineKeys(cond.text);
-  const shown = forDisplay(ensureTempo(pin.text)); disp.off = shown.length - pin.text.length;
+  const shown = forDisplay(ensureTempo(pin.text)); disp.off = shown.length - pin.text.length; disp.shown = shown;
   disp.cond = cond.edits; disp.ins = pin.inserts.map(([pos, len]) => ({pos, del: 0, insLen: len}));
   const inner = pw * 0.9;
   try{
@@ -1854,11 +1854,31 @@ function forPlayback(abc){
 let actx = null, master = null, wave = null, playTimers = [], playTCs = [], isPlaying = false, lit = [];
 function clearLit(){ lit.forEach(e => e.classList.remove("abcjs-playing")); lit = []; }
 function setPlayUi(on){ isPlaying = on; $("playIc").textContent = on ? "■" : "▶"; $("playLbl").textContent = on ? "멈춤" : "처음부터"; }
+// abcjs times '&' overlays wrongly when it follows the drawn score (the cursor drifts to another bar).
+// So the cursor follows a hidden copy with the overlays blanked out (same text positions),
+// and each of its notes lights the drawn note at the same position.
+let playHid = null;
+function blankOverlays(text){
+  return text.split("\n").map(l => (/^[A-Za-z]:|^%/.test(l) ? l : l.replace(/&[^|]*/g, m => " ".repeat(m.length)))).join("\n");
+}
+function cursorSource(vo, shownText){
+  if(!shownText || !/&/.test(shownText.split("\n").filter(l => !/^[A-Za-z]:|^%/.test(l)).join(""))) return {vo, map: null};
+  const hid = document.createElement("div"); hid.setAttribute("aria-hidden", "true");
+  hid.style.cssText = "position:absolute;left:-100000px;top:0;width:900px;visibility:hidden;pointer-events:none";
+  document.body.append(hid); playHid = hid;
+  let hv; try{ hv = ABCJS.renderAbc(hid, blankOverlays(shownText))[0]; }catch(e){ return {vo, map: null}; }
+  const walk = (v, f) => (v.lines || []).forEach(line => (line.staff || []).forEach(st => (st.voices || []).forEach(vv => vv.forEach(e => { if(typeof e.startChar === "number" && e.abselem?.elemset) f(e); }))));
+  const byChar = new Map(), nodeChar = new Map();
+  walk(vo, e => byChar.set(e.startChar, e.abselem.elemset));
+  walk(hv, e => e.abselem.elemset.forEach(n => nodeChar.set(n, e.startChar)));
+  return {vo: hv, map: n => byChar.get(nodeChar.get(n)) || []};
+}
 function stopPlay(){
   playTimers.forEach(id => { clearTimeout(id); clearInterval(id); }); playTimers = [];
   playTCs.forEach(t => { try{ t.stop(); }catch(e){} }); playTCs = [];
   if(master && actx){ try{ master.gain.cancelScheduledValues(actx.currentTime); master.gain.setTargetAtTime(0, actx.currentTime, 0.03); const m = master; setTimeout(() => m.disconnect(), 300); }catch(e){} }
   master = null; clearLit(); if(isPlaying) setPlayUi(false);
+  if(playHid){ playHid.remove(); playHid = null; }
   if(noCondense){ noCondense = false; setTimeout(() => render(), 0); }
 }
 function pianoNote(t, dur, midi, vel){
@@ -1907,12 +1927,12 @@ async function startPlay(fromWhole){
   };
   pump(); playTimers.push(setInterval(pump, 300));
   setPlayUi(true);
-  const shown = disp.vo;
+  const cs = cursorSource(disp.vo, disp.shown), shown = cs.vo;
   playTimers.push(setTimeout(() => {
     if(!isPlaying) return;
     const tc = new ABCJS.TimingCallbacks(shown, {qpm: shown.getBpm() * speed, eventCallback: ev => {
       clearLit(); if(!ev) return;
-      (ev.elements || []).forEach(gr => gr.forEach(el => { el.classList.add("abcjs-playing"); lit.push(el); }));
+      (ev.elements || []).forEach(gr => gr.forEach(el => (cs.map ? cs.map(el) : [el]).forEach(t => { t.classList.add("abcjs-playing"); lit.push(t); })));
       const first = lit[0], work = $("work");
       if(first){ const r = first.getBoundingClientRect(), wr = work.getBoundingClientRect(); if(r.top < wr.top + 30 || r.bottom > wr.bottom - 30) first.scrollIntoView({block:"center", behavior: RM()}); }
     }});
