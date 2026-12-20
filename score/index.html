@@ -1811,8 +1811,8 @@ function forPlayback(abc){
   lines.forEach((l, i) => {
     if(/^%%(score|staves)/.test(l)) return;
     const it = items.find(x => x.i === i);
-    if(items.length && i === items[0].i) [...ovVoices].forEach(v => out.push(`V:${v}_ov`));
-    if(!it){ if(!/^w:/i.test(l)){ flush(); group.clear(); } out.push(l); return; }
+    // declare overlay voices right after K:, before any V: line, so a voice switch just above the first music line stays in force
+    if(!it){ if(!/^w:/i.test(l)){ flush(); group.clear(); } out.push(l); if(i === kIdx) [...ovVoices].forEach(v => out.push(`V:${v}_ov`)); return; }
     if(group.has(it.voice)){ flush(); group.clear(); }
     group.add(it.voice);
     out.push(it.prefix + it.parts.join(""));
