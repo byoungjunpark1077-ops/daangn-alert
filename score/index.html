@@ -91,6 +91,21 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 .pickbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(42px + env(safe-area-inset-bottom,0px));background:#1F7A4D;color:#fff;border-radius:10px;padding:6px 6px 6px 14px;font-size:.85rem;width:max-content;max-width:min(94vw,560px);z-index:41;box-shadow:0 4px 14px rgba(0,0,0,.3);display:flex;gap:10px;align-items:center;opacity:.95}
 .pickbar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.picking .work{padding-bottom:45vh}
+.origpane{flex:0 0 auto;height:42vh;display:flex;flex-direction:column;background:#555b66;border-bottom:3px solid var(--accent);min-height:0}
+@media (min-width:900px){.origpane{height:48vh}}
+.origpane .ohead{display:flex;align-items:center;gap:6px;padding:4px 8px;background:var(--chrome);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.origpane .otabs{display:flex;gap:4px;overflow-x:auto;max-width:50vw}
+.origpane .otabs button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:3px 8px;font-size:.8rem;white-space:nowrap}
+.origpane .otabs button[aria-selected="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
+.origpane .orange{font-size:.8rem;color:var(--muted);flex:1;min-width:6em}
+.origpane .obtn{border:1px solid var(--line);background:#fff;border-radius:6px;padding:3px 10px;font-size:.85rem}
+.origpane .obtn.ai{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:700}
+.origpane .oscroll{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;min-height:0}
+.origpane .oscroll img{display:block;margin:0 auto;background:#fff}
+.origpane .ores{max-height:38%;overflow:auto;background:#fff;border-top:1px solid var(--line);padding:6px 10px;font-size:.85rem}
+.origpane .ores ul{margin:4px 0 0;padding-left:18px}.origpane .ores li{margin:2px 0;cursor:pointer}
+.origpane .ores li b{color:var(--warn)}
+.abcjs-flash{fill:#E8590C !important;stroke:#E8590C}
 .liblist{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow:auto}
 .liblist li{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fff}
 .liblist .t{flex:1;min-width:0}.liblist .t b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.liblist .t small{color:var(--muted)}
@@ -288,6 +303,7 @@ textarea{width:100%;min-height:46vh;font-family:var(--mono);font-size:.8rem;line
       <button class="rb" data-act="condense"><span class="ic">𝄻²</span>긴 쉼표 묶기</button>
     </div><div class="glabel">줄 배치</div></div>
     <div class="grp"><div class="items">
+      <button class="rb big" data-act="orig"><span class="ic">🖼</span>원본과 대조</button>
       <button class="rb" data-act="recog"><span class="ic">◧</span>인식 원본</button>
     </div><div class="glabel">비교</div></div>
     <div class="grp"><div class="items">
@@ -310,6 +326,17 @@ textarea{width:100%;min-height:46vh;font-family:var(--mono);font-size:.8rem;line
 </div>
 
 <div class="doctabs" id="doctabs" role="tablist" aria-label="문서" hidden></div>
+<section class="origpane" id="origPane" hidden aria-label="원본 악보">
+  <div class="ohead">
+    <div class="otabs" id="origTabs" role="tablist"></div>
+    <span class="orange" id="origRange"></span>
+    <button class="obtn" id="origOut" aria-label="원본 축소">−</button><button class="obtn" id="origIn" aria-label="원본 확대">＋</button>
+    <button class="obtn ai" id="origCheck">AI 대조</button>
+    <button class="obtn" id="origClose" aria-label="원본 닫기">✕</button>
+  </div>
+  <div class="oscroll" id="origScroll"><img id="origImg" alt="원본 악보 사진"></div>
+  <div class="ores" id="origRes" hidden></div>
+</section>
 <main class="work" id="work">
   <div class="paper" id="paper"><div class="host" id="host"></div></div>
 </main>
@@ -545,7 +572,7 @@ function pinLineKeys(abc, skipVoice){
   return {text: out.join("\n"), inserts};
 }
 // Two or more whole-measure rests in a row (in every staff at once) are drawn as one measure rest with the count above.
-let condenseOn = true, noCondense = false;
+let condenseOn = true, noCondense = false, origOn = false;
 try{ condenseOn = localStorage.getItem("condense") !== "0"; }catch(e){}
 function condenseRests(abc){
   const none = {text: abc, edits: []};
@@ -740,7 +767,7 @@ function render(keepPlaying){
   disp = {vo: null, off: 0, editable: v.editable, text: v.text};
   paper.classList.toggle("readonly", !!v.label); paper.dataset.label = v.label;
   if(!v.text.trim()){ host.innerHTML = '<div class="empty">악보가 비어 있습니다.</div>'; afterRender(); return; }
-  const cond = (condenseOn && !noCondense) ? condenseRests(v.text) : {text: v.text, edits: []};
+  const cond = (condenseOn && !noCondense && !origOn) ? condenseRests(v.text) : {text: v.text, edits: []};
   const pin = pinLineKeys(cond.text);
   const shown = forDisplay(ensureTempo(pin.text)); disp.off = shown.length - pin.text.length;
   disp.cond = cond.edits; disp.ins = pin.inserts.map(([pos, len]) => ({pos, del: 0, insLen: len}));
@@ -962,6 +989,7 @@ function onScoreClick(el){
   const key = el && el.startChar, now = Date.now();
   if(key === lastTap.key && now - lastTap.t < 600) return;   // same tap reported twice
   lastTap = {key, t: now};
+  if(origOn && el && typeof el.startChar === "number") syncOrigTo(el.startChar);
   if(pick){ onPickClick(el); return; }
   if(!disp.editable){ toast(viewMode === "recog" ? "인식 원본은 읽기 전용입니다. ‘보기 → 인식 원본’을 다시 눌러 문서로 돌아가세요." : "파트보에서는 편집할 수 없습니다. ‘보기’에서 ‘전체 악보’를 고르세요."); return; }
   if(typeof el.startChar !== "number" || el.el_type !== "note") return;
@@ -1409,6 +1437,7 @@ const ACTIONS = {
   pagesetup: () => { $("pcPerLine").value = pageCfg.perLine; $("pcPerPage").value = pageCfg.perPage; $("pcScale").value = pageCfg.scale; $("pcGap").value = pageCfg.gap; openDlg("dlgPage"); },
   preview: () => { previewOn = !previewOn; sel = null; render(); },
   layout_fit: () => { layout = "fit"; try{ localStorage.setItem("layout", layout); }catch(e){} render(); },
+  orig: () => toggleOrig(),
   recog: () => { viewMode = viewMode === "recog" ? "doc" : "recog"; sel = null; render(); },
   zoomin: () => setZoom(zoom * 1.15), zoomout: () => setZoom(zoom / 1.15), zoomfit: () => setZoom(1),
   play: () => { if(isPlaying) stopPlay(); else startPlay(0); }, playsel: () => playFromSel(), stop: () => stopPlay()
@@ -1979,6 +2008,117 @@ async function restoreAll(){
   const pending = uploads.filter(u => !u.abc).length;
   if(pending) setReadStatus(uploads.some(u => !u.abc && !u.canvas) ? "남은 쪽 사진이 이 기기에 없습니다. 다시 열어 주세요." : `${pending}쪽이 남아 있습니다. ‘이어서 읽기’를 누르세요.`);
 }
+
+// ================= 원본과 대조: original photo above the score =================
+let origPage = 0, origZoom = 1, origMs = null, origMsText = null;
+function pageMeasureCounts(){
+  return uploads.map(u => { if(!u.abc) return 0; const ms = measuresOf(u.abc); return ms ? (ms.staffs[0] || []).length : 0; });
+}
+function pageRanges(){ let at = 0; return pageMeasureCounts().map(n => { const r = {from: at + 1, to: at + n, n}; at += n; return r; }); }
+function toggleOrig(force){
+  const on = force ?? !origOn;
+  if(on && !uploads.some(u => u.canvas)){ toast("이 악보의 원본 사진이 이 기기에 없습니다. 사진으로 읽은 악보만 원본과 대조할 수 있습니다.", {err: true, ms: 6000}); return; }
+  origOn = on; $("origPane").hidden = !on; render();
+  document.querySelector('[data-act="orig"]')?.classList.toggle("on", on);
+  if(on){ if(!uploads[origPage]?.canvas) origPage = Math.max(0, uploads.findIndex(u => u.canvas)); drawOrig(); }
+}
+function drawOrig(){
+  const tabs = $("origTabs"); tabs.textContent = "";
+  uploads.forEach((u, i) => { const b = document.createElement("button"); b.textContent = `${i + 1}쪽`; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(i === origPage)); b.disabled = !u.canvas;
+    b.onclick = () => { origPage = i; $("origRes").hidden = true; drawOrig(); }; tabs.append(b); });
+  const u = uploads[origPage], img = $("origImg");
+  if(u?.canvas){ if(img.dataset.page !== String(origPage) || !img.src){ img.src = u.canvas.toDataURL("image/jpeg", 0.85); img.dataset.page = String(origPage); } }
+  const w = $("origScroll").clientWidth || 360; img.style.width = Math.round(w * origZoom) + "px";
+  const r = pageRanges()[origPage];
+  $("origRange").textContent = r && r.n ? `${r.from}–${r.to}마디` : "";
+}
+$("origClose").onclick = () => toggleOrig(false);
+$("origIn").onclick = () => { origZoom = Math.min(4, origZoom * 1.4); drawOrig(); };
+$("origOut").onclick = () => { origZoom = Math.max(0.5, origZoom / 1.4); drawOrig(); };
+// which measure (1-based, counted on the first staff) holds a displayed position
+// (positions are those of the drawn text, so measures are taken from the drawn score itself)
+function measureNoAt(pos){
+  if(origMsText !== disp.vo){
+    origMsText = disp.vo; origMs = [];
+    (disp.vo?.lines || []).forEach(line => (line.staff || []).forEach((st, si) => {
+      const arr = origMs[si] || (origMs[si] = []); let cur = null;
+      ((st.voices || [])[0] || []).forEach(e => {
+        if(typeof e.startChar !== "number") return;
+        if(e.el_type === "bar"){ if(cur){ cur.end = e.endChar; arr.push(cur); cur = null; } return; }
+        if(e.el_type !== "note") return;
+        if(!cur) cur = {start: e.startChar, end: e.endChar}; cur.end = Math.max(cur.end, e.endChar);
+      });
+      if(cur){ cur.end += 1; arr.push(cur); }
+    }));
+  }
+  for(const st of origMs){ const i = (st || []).findIndex(m => pos >= m.start && pos < m.end); if(i >= 0) return i + 1; }
+  return 0;
+}
+function syncOrigTo(pos){
+  const no = measureNoAt(pos); if(!no) return;
+  const rs = pageRanges(), k = rs.findIndex(r => r.n && no >= r.from && no <= r.to);
+  if(k >= 0 && k !== origPage && uploads[k]?.canvas){ origPage = k; $("origRes").hidden = true; drawOrig(); }
+  if(k >= 0){ const r = rs[k], sc = $("origScroll"), frac = (no - r.from) / Math.max(1, r.n);
+    sc.scrollTo({top: Math.max(0, frac * sc.scrollHeight - sc.clientHeight * 0.4), behavior: RM()}); }
+}
+// jump to a measure in the score and flash its notes
+function flashMeasure(no){
+  const els = [];
+  (disp.vo?.lines || []).forEach(line => (line.staff || []).forEach(st => (st.voices || []).forEach(v => v.forEach(e => {
+    if(e.el_type !== "note" || typeof e.startChar !== "number") return;
+    if(measureNoAt(e.startChar) === no && e.abselem?.elemset) els.push(...e.abselem.elemset);
+  }))));
+  if(!els.length){ toast(`${no}마디를 찾지 못했습니다.`); return; }
+  els[0].scrollIntoView({block: "center", behavior: RM()});
+  els.forEach(x => x.classList.add("abcjs-flash")); setTimeout(() => els.forEach(x => x.classList.remove("abcjs-flash")), 2500);
+}
+const CHECK_PROMPT = (abc, from, nImgs) => `You are proofreading an optical music recognition result. The image${nImgs > 1 ? "s show" : " shows"} one page of a printed score${nImgs > 1 ? " (the first image is the whole page; the others are close-up strips of it, top to bottom)" : ""}. Below is the ABC notation that was transcribed from this page.
+
+Compare them measure by measure, staff by staff. Report only real differences a musician would care about: wrong pitch, missing or extra note, wrong accidental, wrong rhythm/duration, missing rest, wrong tie, wrong clef or key or time signature, missing repeat/ending/fermata, wrong dynamics. Ignore spacing, beaming, line breaks, stem direction, and lyrics spelling.
+
+Measure numbers: count measures on this page starting at ${from} (the first measure of the page is ${from}; a pickup counts as a measure). Staff names: use the voice names in the ABC (e.g. Voice, Piano right hand, Piano left hand), or "위" / "아래" if unnamed.
+
+Reply in Korean, ONLY with JSON inside one \`\`\`json fence, shaped like:
+{"diffs":[{"measure":${from},"staff":"피아노 오른손","original":"원본에 있는 것","read":"읽힌 것"}],"summary":"한 문장 요약"}
+If everything matches, return {"diffs":[],"summary":"원본과 일치합니다."}.
+
+ABC:
+\`\`\`abc
+${abc}
+\`\`\``;
+$("origCheck").onclick = async () => {
+  const u = uploads[origPage], box = $("origRes");
+  if(!u?.canvas){ toast("이 쪽 원본 사진이 없습니다.", {err: true}); return; }
+  if(!u.abc){ toast("이 쪽은 아직 읽지 않았습니다.", {err: true}); return; }
+  if(!sample){ toast("AI 대조는 Claude 안에서 열었거나 Claude 키를 넣었을 때만 됩니다.", {err: true}); return; }
+  const btn = $("origCheck"); btn.disabled = true; btn.textContent = "대조 중…";
+  box.hidden = false; box.textContent = `${origPage + 1}쪽을 원본과 비교하고 있습니다. 30초~1분쯤 걸립니다.`;
+  try{
+    const lim = await sample.limits().catch(() => null);
+    if(!lim?.images) throw Object.assign(new Error("img"), {code: "images_unavailable"});
+    const imgs = await stripsFor(u.canvas, lim.images.maxCount), from = pageRanges()[origPage]?.from || 1;
+    const {text} = await sample(CHECK_PROMPT(u.abc, from, imgs.length), {images: imgs, modelTier: "complex"});
+    const m = text.match(/```json\s*([\s\S]*?)```/) || text.match(/(\{[\s\S]*\})/);
+    let res = null; try{ res = JSON.parse(m ? m[1] : text); }catch(e){}
+    box.textContent = "";
+    if(!res || !Array.isArray(res.diffs)){ box.textContent = "결과를 읽지 못했습니다. 다시 눌러 주세요."; return; }
+    const head = document.createElement("div");
+    head.innerHTML = res.diffs.length ? `<b>${origPage + 1}쪽: 다른 곳 ${res.diffs.length}군데</b> · 누르면 그 마디로 갑니다` : `<b style="color:var(--ok)">${origPage + 1}쪽: 다른 곳을 찾지 못했습니다.</b>`;
+    box.append(head);
+    if(res.summary){ const sm = document.createElement("div"); sm.className = "hint"; sm.textContent = res.summary; box.append(sm); }
+    if(res.diffs.length){
+      const ul = document.createElement("ul");
+      res.diffs.forEach(d => { const li = document.createElement("li");
+        const b = document.createElement("b"); b.textContent = `${d.measure}마디${d.staff ? " · " + d.staff : ""}`;
+        li.append(b, document.createTextNode(` — 원본: ${d.original || "?"} / 읽힌 것: ${d.read || "?"}`));
+        li.onclick = () => flashMeasure(+d.measure); ul.append(li); });
+      box.append(ul);
+      const tip = document.createElement("div"); tip.className = "hint"; tip.textContent = "AI 대조도 틀릴 수 있습니다. 원본 사진과 직접 보고 고쳐 주세요."; box.append(tip);
+    }
+  }catch(e){ box.textContent = ERR[e?.code] || "대조하지 못했습니다. 다시 눌러 주세요."; }
+  finally{ btn.disabled = false; btn.textContent = "AI 대조"; }
+};
+addEventListener("resize", () => { if(origOn) drawOrig(); });
 
 // ================= backup (move to another phone / app) =================
 async function exportBackup(){
