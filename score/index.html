@@ -1,0 +1,2073 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2A4A9E">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="악보">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<!-- 이 파일은 Claude 아티팩트판(악보 조옮김)과 같은 코드다. 설치 앱에서는 악보 읽기에 사용자의 Claude API 키를 쓴다. -->
+<title>악보 조옮김</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* Layout: word-processor shell — title bar, menu tabs, icon ribbon, grey workspace with a white A4 sheet, status bar.
+   Deliberately one light "office" look (paper on grey), so colors are set explicitly rather than themed. */
+:root{
+  --chrome:#F3F4F7; --chrome2:#E7EAF0; --line:#CDD2DC; --ink:#1E2430; --muted:#5E6676; --accent:#2A5BD7; --accent-soft:#E3EBFD;
+  --work:#8C929E; --paper:#FFFFFF; --warn:#C0471C; --ok:#1F7A4D;
+  --body:"Noto Sans KR",system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--work);color:var(--ink);font-family:var(--body);font-size:14px;line-height:1.5;display:flex;flex-direction:column;overflow:hidden}
+button,select,input,textarea{font:inherit;color:var(--ink)}
+button{cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,.drop:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.titlebar{background:#2B4C9B;color:#fff;display:flex;align-items:center;gap:10px;min-height:40px;
+  padding:4px max(12px,env(safe-area-inset-right,0px)) 4px max(12px,env(safe-area-inset-left,0px))}
+.titlebar .doc{width:22px;height:26px;border-radius:3px;background:#fff;position:relative;flex:none}
+.titlebar .doc::after{content:"♪";position:absolute;inset:0;display:grid;place-items:center;color:#2B4C9B;font-weight:700;font-size:14px}
+.titlebar .name{font-weight:500;font-size:.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.titlebar .saved{font-size:.78rem;opacity:.85;white-space:nowrap}
+.menubar{background:var(--chrome);border-bottom:1px solid var(--line);display:flex;overflow-x:auto;scrollbar-width:none;
+  padding:0 max(6px,env(safe-area-inset-right,0px)) 0 max(6px,env(safe-area-inset-left,0px))}
+.menubar::-webkit-scrollbar{display:none}
+.menubar button{background:none;border:0;border-bottom:3px solid transparent;padding:9px 12px 6px;white-space:nowrap;font-size:.92rem;color:var(--ink)}
+.menubar button[aria-selected="true"]{border-bottom-color:var(--accent);color:var(--accent);font-weight:700;background:#fff}
+.ribbon{background:#fff;border-bottom:1px solid var(--line);overflow-x:auto;min-height:84px;
+  padding:6px max(8px,env(safe-area-inset-right,0px)) 4px max(8px,env(safe-area-inset-left,0px))}
+.rpane{display:flex;align-items:stretch;gap:0;width:max-content}
+.grp{display:flex;flex-direction:column;align-items:stretch;padding:0 8px;border-right:1px solid var(--chrome2)}
+.grp:last-child{border-right:0}
+.grp .items{display:flex;gap:2px;align-items:flex-start;flex:1}
+.grp .glabel{font-size:.7rem;color:var(--muted);text-align:center;padding-top:2px;white-space:nowrap}
+.rb{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:1px;min-width:48px;padding:4px 5px;border:1px solid transparent;border-radius:4px;background:none;font-size:.74rem;white-space:nowrap;color:var(--ink)}
+.rb .ic{font-size:1.25rem;line-height:1.35rem;height:1.45rem;display:grid;place-items:center;color:#2B4C9B}
+.rb:hover:not(:disabled){background:var(--accent-soft);border-color:#B9CBF5}
+.rb.on{background:var(--accent-soft);border-color:var(--accent)}
+.rb:disabled{opacity:.38;cursor:default}
+.rb.big{min-width:58px}
+.rb.big .ic{font-size:1.6rem;height:1.8rem}
+.rb.small{min-width:0;flex-direction:row;padding:2px 8px;border:1px solid var(--line);font-size:.78rem}
+.rctl{display:flex;flex-direction:column;gap:4px;justify-content:center;font-size:.76rem;color:var(--muted);padding:2px 4px}
+.rctl select,.rctl input{border:1px solid var(--line);border-radius:4px;padding:3px 6px;background:#fff;min-height:28px;font-size:.82rem;max-width:190px}
+.chordrow{display:flex;gap:4px;align-items:center}
+.chordrow input{width:100px}
+.doctabs{display:flex;gap:4px;align-items:flex-end;background:#C9CED8;overflow-x:auto;scrollbar-width:none;
+  padding:6px max(8px,env(safe-area-inset-right,0px)) 0 max(8px,env(safe-area-inset-left,0px))}
+.doctabs::-webkit-scrollbar{display:none}
+.doctab{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-bottom:0;border-radius:6px 6px 0 0;background:#E4E7EE;padding:5px 10px;font-size:.84rem;white-space:nowrap;color:var(--ink)}
+.doctab[aria-selected="true"]{background:#fff;font-weight:700;color:var(--accent)}
+.doctab .x{border:0;background:none;padding:0 2px;font-size:.9rem;line-height:1;color:var(--muted)}
+.work{flex:1;overflow:auto;position:relative;-webkit-overflow-scrolling:touch;
+  padding:16px max(12px,env(safe-area-inset-right,0px)) 24px max(12px,env(safe-area-inset-left,0px))}
+.paper{background:var(--paper);margin:0 auto;box-shadow:0 1px 3px rgba(0,0,0,.25),0 8px 24px rgba(0,0,0,.18);padding:6% 5%;position:relative;color:#111;max-width:none}
+.paper .host{position:relative}
+.paper .host svg{position:relative;z-index:1}
+.pbreak{position:absolute;left:-6%;right:-6%;height:10px;margin-top:-5px;background:var(--work);opacity:.55;pointer-events:none;z-index:0}
+.pbreak span{position:absolute;right:6px;top:0;font-size:9px;color:#fff;line-height:10px}
+.paper .abcjs-edsel{fill:var(--accent);stroke:var(--accent)}
+.paper .abcjs-playing{fill:#D2431F;stroke:#D2431F}
+.paper .abcjs-picked{fill:#1F7A4D;stroke:#1F7A4D}
+.paper.readonly::before{content:attr(data-label);position:absolute;top:8px;left:10px;font-size:11px;color:#fff;background:#5E6676;border-radius:3px;padding:1px 6px}
+.empty{color:#666;text-align:center;padding:40px 0}
+.pv{display:flex;flex-direction:column;align-items:center;gap:18px;color:#fff}
+.pvpage{width:min(820px,100%);height:auto;box-shadow:0 1px 3px rgba(0,0,0,.25),0 8px 24px rgba(0,0,0,.18);background:#fff}
+.statusbar{background:var(--chrome);border-top:1px solid var(--line);display:flex;align-items:center;gap:4px;font-size:.76rem;color:var(--muted);overflow-x:auto;white-space:nowrap;min-height:30px;
+  padding:3px max(8px,env(safe-area-inset-right,0px)) calc(3px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px))}
+.statusbar .cell{padding:0 8px;border-right:1px solid var(--line)}
+.statusbar .cell:empty{display:none}
+.statusbar .warnbtn{background:none;border:0;color:var(--warn);font-weight:700;font-size:.76rem;padding:0 8px}
+.statusbar .zoom{margin-left:auto;display:flex;align-items:center;gap:4px}
+.statusbar .zoom button{border:1px solid var(--line);background:#fff;border-radius:3px;width:26px;height:22px;line-height:1;padding:0}
+.pickbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(42px + env(safe-area-inset-bottom,0px));background:#1F7A4D;color:#fff;border-radius:10px;padding:6px 6px 6px 14px;font-size:.85rem;width:max-content;max-width:min(94vw,560px);z-index:41;box-shadow:0 4px 14px rgba(0,0,0,.3);display:flex;gap:10px;align-items:center;opacity:.95}
+.pickbar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.picking .work{padding-bottom:45vh}
+.pickbar button{background:#fff;color:#1F7A4D;border:0;border-radius:6px;padding:5px 10px;font-weight:700;white-space:nowrap}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(42px + env(safe-area-inset-bottom,0px));background:#263042;color:#fff;border-radius:8px;padding:9px 14px;font-size:.86rem;width:max-content;max-width:min(92vw,560px);z-index:40;box-shadow:0 6px 20px rgba(0,0,0,.3);display:flex;gap:10px;align-items:center}
+.toast.err{background:#8E2F12}
+.toast button{background:#fff;color:#263042;border:0;border-radius:5px;padding:4px 10px;font-size:.8rem;white-space:nowrap}
+.sheet{position:fixed;inset:0;background:rgba(20,26,40,.45);z-index:50;display:flex;align-items:flex-end;justify-content:center}
+@media (min-width:640px){.sheet{align-items:center}}
+.card{background:#fff;width:min(560px,100%);max-height:88%;overflow:auto;border-radius:12px 12px 0 0;box-shadow:0 10px 40px rgba(0,0,0,.3);display:flex;flex-direction:column}
+@media (min-width:640px){.card{border-radius:10px}}
+.card header{background:var(--chrome);border-bottom:1px solid var(--line);padding:10px 16px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+.card header button{background:none;border:0;font-size:1.2rem;line-height:1;padding:4px 8px}
+.card .body{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.card footer{border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:#fff;border-radius:6px;padding:8px 14px;min-height:40px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.btn:disabled{opacity:.5}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.grid2 label,.fld{display:flex;flex-direction:column;gap:4px;font-size:.82rem;color:var(--muted)}
+.grid2 input,.grid2 select,.fld select{border:1px solid var(--line);border-radius:6px;padding:7px 9px;min-height:38px;background:#fff}
+.hint{font-size:.82rem;color:var(--muted);margin:0}
+.keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.key{border:1px solid var(--line);border-radius:6px;background:#fff;padding:6px 2px;display:flex;flex-direction:column;align-items:center;min-height:52px;justify-content:center}
+.key b{font-size:1rem}.key small{font-size:.7rem;color:var(--muted)}
+.key.cur{border-style:dashed}
+.key[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}.key[aria-pressed="true"] small{color:#fff}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;align-self:flex-start}
+.seg button{border:0;background:#fff;padding:6px 12px;font-size:.85rem}
+.seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);font-weight:700}
+.cleflist{display:flex;flex-direction:column;gap:10px}
+.clefrow{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;align-items:end}
+.clefrow .nm{font-size:.88rem;font-weight:500;align-self:center}
+.clefrow .nm small{display:block;font-weight:400;color:var(--muted);font-size:.74rem}
+textarea{width:100%;min-height:46vh;font-family:var(--mono);font-size:.8rem;line-height:1.5;border:1px solid var(--line);border-radius:6px;padding:10px;resize:vertical}
+.drop{border:1.5px dashed var(--line);border-radius:8px;padding:18px;text-align:center;cursor:pointer;display:flex;flex-direction:column;gap:4px;align-items:center;color:var(--muted)}
+.drop strong{color:var(--ink)}
+.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.thumbs{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.thumb{flex:none;width:84px;display:flex;flex-direction:column;gap:3px;font-size:.72rem;color:var(--muted)}
+.thumb img,.thumb .noimg{width:84px;height:110px;object-fit:cover;border-radius:4px;border:1px solid var(--line);background:#fff}
+.thumb .noimg{display:grid;place-items:center;text-align:center;padding:4px}
+.st.ok{color:var(--ok)}.st.err{color:var(--warn)}
+.problist{margin:0;padding-left:18px;font-size:.85rem;max-height:30vh;overflow:auto}
+#hiddenRender{position:absolute;left:-9999px;top:0;width:800px}
+@media (min-width:900px){ .rpane{flex-wrap:wrap;width:auto;row-gap:6px} .ribbon{overflow-x:visible} }
+@media (hover:hover) and (pointer:fine){ .rb{min-width:44px} .kbd-hint{display:inline} }
+.kbd-hint{display:none;color:var(--muted)}
+.titlebar{padding-top:env(safe-area-inset-top,0px)}
+</style>
+</head>
+<body>
+
+<div class="titlebar">
+  <span class="doc" aria-hidden="true"></span>
+  <span class="name" id="docName">악보</span>
+  <span class="saved" id="savedLbl"></span>
+</div>
+<nav class="menubar" role="tablist" aria-label="메뉴">
+  <button role="tab" data-tab="file" aria-selected="false">파일</button>
+  <button role="tab" data-tab="edit" aria-selected="false">편집</button>
+  <button role="tab" data-tab="input" aria-selected="true">입력</button>
+  <button role="tab" data-tab="measure" aria-selected="false">마디</button>
+  <button role="tab" data-tab="key" aria-selected="false">조·음자리표</button>
+  <button role="tab" data-tab="view" aria-selected="false">보기</button>
+  <button role="tab" data-tab="play" aria-selected="false">재생</button>
+</nav>
+<div class="ribbon" id="ribbon">
+  <div class="rpane" data-pane="file" hidden>
+    <div class="grp"><div class="items">
+      <button class="rb big" data-act="new"><span class="ic">🗋</span>새 악보</button>
+      <button class="rb big" data-act="open"><span class="ic">📂</span>사진·PDF 열기</button>
+      <button class="rb big" data-act="read"><span class="ic">👁</span><span id="readLbl">악보 읽기</span></button>
+    </div><div class="glabel">문서</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-act="preview"><span class="ic">🗐</span>미리보기</button>
+      <button class="rb" data-act="pdf"><span class="ic">⎙</span>PDF</button>
+      <button class="rb" data-act="png"><span class="ic">🖼</span>그림(PNG)</button>
+      <button class="rb" data-act="txt"><span class="ic">≡</span>ABC 텍스트</button>
+    </div><div class="glabel">내보내기</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-act="info"><span class="ic">ⓘ</span>악보 정보</button>
+      <button class="rb" data-act="split"><span class="ic">⫼</span>파트 나누기</button>
+    </div><div class="glabel">속성</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-act="backup"><span class="ic">⇩</span>백업 저장</button>
+      <button class="rb" data-act="restore"><span class="ic">⇧</span>백업 불러오기</button>
+      <button class="rb standalone-only" data-act="apikey" hidden><span class="ic">🔑</span>Claude 키</button>
+    </div><div class="glabel">옮기기</div></div>
+  </div>
+  <div class="rpane" data-pane="edit" hidden>
+    <div class="grp"><div class="items">
+      <button class="rb big" data-act="undo"><span class="ic">↶</span>되돌리기</button>
+      <button class="rb big" data-act="redo"><span class="ic">↷</span>다시 실행</button>
+    </div><div class="glabel">실행 취소</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-ed="m_copy" data-need="sel"><span class="ic">⎘</span>마디 복사</button>
+      <button class="rb" data-ed="m_paste" data-need="sel"><span class="ic">📋</span>마디 붙이기</button>
+      <button class="rb" data-ed="del" data-need="sel"><span class="ic">⌫</span>음표 삭제</button>
+    </div><div class="glabel">클립보드</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-act="text"><span class="ic">{ }</span>텍스트로 고치기</button>
+      <button class="rb" data-act="rhythm"><span class="ic">✓</span>박자 검사</button>
+      <button class="rb" data-act="tidy"><span class="ic">✧</span>악보 정리</button>
+    </div><div class="glabel">검토</div></div>
+  </div>
+  <div class="rpane" data-pane="input">
+    <div class="grp"><div class="items">
+      <button class="rb" data-ed="up" data-need="note"><span class="ic">▲</span>음 위로</button>
+      <button class="rb" data-ed="down" data-need="note"><span class="ic">▼</span>음 아래로</button>
+      <button class="rb" data-ed="oup" data-need="note"><span class="ic">⇈</span>옥타브↑</button>
+      <button class="rb" data-ed="odown" data-need="note"><span class="ic">⇊</span>옥타브↓</button>
+    </div><div class="glabel">음높이</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-ed="sharp" data-need="note"><span class="ic">♯</span>올림</button>
+      <button class="rb" data-ed="flat" data-need="note"><span class="ic">♭</span>내림</button>
+      <button class="rb" data-ed="natural" data-need="note"><span class="ic">♮</span>제자리</button>
+    </div><div class="glabel">임시표</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-dur="1" data-need="sel"><span class="ic">𝅝</span>온</button>
+      <button class="rb" data-dur="0.5" data-need="sel"><span class="ic">𝅗𝅥</span>2분</button>
+      <button class="rb" data-dur="0.25" data-need="sel"><span class="ic">♩</span>4분</button>
+      <button class="rb" data-dur="0.125" data-need="sel"><span class="ic">♪</span>8분</button>
+      <button class="rb" data-dur="0.0625" data-need="sel"><span class="ic">𝅘𝅥𝅯</span>16분</button>
+      <button class="rb" data-ed="dot" data-need="sel"><span class="ic">•</span>점</button>
+    </div><div class="glabel">길이</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-ed="rest" data-need="sel"><span class="ic">𝄽</span>쉼표↔음표</button>
+      <button class="rb" data-ed="add" data-need="sel"><span class="ic">＋</span>뒤에 추가</button>
+      <button class="rb" data-ed="del" data-need="sel"><span class="ic">✕</span>삭제</button>
+      <button class="rb" data-ed="tie" data-need="note"><span class="ic">⁀</span>붙임줄</button>
+      <button class="rb" data-ed="slur" data-need="note"><span class="ic">◠</span>이음줄</button>
+      <button class="rb" data-ed="trip" data-need="sel"><span class="ic">³</span>셋잇단</button>
+    </div><div class="glabel">음표</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-ed="c_up" data-need="note"><span class="ic">⊕</span>화음 +</button>
+      <button class="rb" data-ed="c_down" data-need="note"><span class="ic">⊖</span>화음 −</button>
+      <div class="rctl"><div class="chordrow"><input id="chordIn" type="text" placeholder="코드명 Am7" aria-label="코드명"></div>
+        <div class="chordrow"><button class="rb small" data-ed="chord" data-need="sel">넣기</button><button class="rb small" data-ed="chord_del" data-need="sel">지우기</button></div></div>
+    </div><div class="glabel">화음·코드</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-ed="acc" data-need="sel"><span class="ic">&gt;</span>악센트</button>
+      <button class="rb" data-ed="stac" data-need="sel"><span class="ic">·</span>스타카토</button>
+      <button class="rb" data-ed="fermata" data-need="sel"><span class="ic">𝄐</span>늘임표</button>
+      <button class="rb" data-ed="dyn" data-need="sel"><span class="ic"><i>mf</i></span>셈여림</button>
+    </div><div class="glabel">표현</div></div>
+  </div>
+  <div class="rpane" data-pane="measure" hidden>
+    <div class="grp"><div class="items">
+      <button class="rb" data-ed="m_add" data-need="sel"><span class="ic">⊞</span>뒤에 새 마디</button>
+      <button class="rb" data-ed="m_dup" data-need="sel"><span class="ic">⧉</span>마디 복제</button>
+      <button class="rb" data-ed="m_copy" data-need="sel"><span class="ic">⎘</span>복사</button>
+      <button class="rb" data-ed="m_paste" data-need="sel"><span class="ic">📋</span>뒤에 붙이기</button>
+    </div><div class="glabel">추가</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-ed="m_clear" data-need="sel"><span class="ic">▭</span>비우기</button>
+      <button class="rb" data-ed="m_del" data-need="sel"><span class="ic">⊟</span>마디 삭제</button>
+    </div><div class="glabel">지우기</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-ed="m_rep" data-need="sel"><span class="ic">𝄆𝄇</span>도돌이표</button>
+      <button class="rb" data-ed="m_end" data-need="sel"><span class="ic">𝄂</span>끝세로줄</button>
+    </div><div class="glabel">세로줄</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-act="octup"><span class="ic">8va↑</span><span id="octUpLbl">구간 옥타브 위</span></button>
+      <button class="rb" data-act="octdown"><span class="ic">8vb↓</span><span id="octDownLbl">구간 옥타브 아래</span></button>
+      <div class="rctl">적용할 보표<select id="octScope"><option value="one">누른 보표만</option><option value="all">모든 보표</option></select></div>
+    </div><div class="glabel">구간 옥타브</div></div>
+  </div>
+  <div class="rpane" data-pane="key" hidden>
+    <div class="grp"><div class="items">
+      <button class="rb big" data-act="transpose"><span class="ic">♯♭</span>조 바꾸기</button>
+      <button class="rb" data-act="semiup"><span class="ic">↑½</span>반음 위</button>
+      <button class="rb" data-act="semidown"><span class="ic">↓½</span>반음 아래</button>
+    </div><div class="glabel">조옮김</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb big" data-act="clefs"><span class="ic">𝄞𝄢</span>음자리표</button>
+    </div><div class="glabel">보표</div></div>
+    <div class="grp"><div class="items">
+      <div class="rctl">바꿀 음자리표
+        <select id="rangeClef"><option value="tenor" selected>테너</option><option value="alto">알토(가온음)</option><option value="treble">높은음</option><option value="bass">낮은음</option><option value="base">원래대로 되돌리기</option></select></div>
+      <button class="rb" data-act="pick"><span class="ic">⇤⇥</span><span id="pickLbl">구간 고르기</span></button>
+    </div><div class="glabel">일부 구간 음자리표</div></div>
+  </div>
+  <div class="rpane" data-pane="view" hidden>
+    <div class="grp"><div class="items">
+      <div class="rctl">보기<select id="partSel"><option value="">전체 악보</option></select></div>
+      <div class="rctl" id="instWrap" hidden>악기 조<select id="instSel">
+        <option value="0">C 악기</option><option value="2">B♭ 악기 (클라리넷·트럼펫)</option><option value="9">E♭ 악기 (알토 색소폰)</option><option value="7">F 악기 (호른)</option><option value="12">한 옥타브 위로</option><option value="-12">한 옥타브 아래로</option></select></div>
+    </div><div class="glabel">파트보</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-act="pagesetup"><span class="ic">▤</span>쪽 모양</button>
+      <button class="rb" data-act="preview"><span class="ic">🗐</span>인쇄 미리보기</button>
+      <button class="rb" data-act="condense"><span class="ic">𝄻²</span>긴 쉼표 묶기</button>
+    </div><div class="glabel">줄 배치</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-act="recog"><span class="ic">◧</span>인식 원본</button>
+    </div><div class="glabel">비교</div></div>
+    <div class="grp"><div class="items">
+      <button class="rb" data-act="zoomout"><span class="ic">−</span>축소</button>
+      <button class="rb" data-act="zoomin"><span class="ic">＋</span>확대</button>
+      <button class="rb" data-act="zoomfit"><span class="ic">⇔</span>폭 맞춤</button>
+    </div><div class="glabel">확대</div></div>
+  </div>
+  <div class="rpane" data-pane="play" hidden>
+    <div class="grp"><div class="items">
+      <button class="rb big" data-act="play"><span class="ic" id="playIc">▶</span><span id="playLbl">처음부터</span></button>
+      <button class="rb big" data-act="playsel" data-need="sel"><span class="ic">⏵</span>선택 마디부터</button>
+      <button class="rb big" data-act="stop"><span class="ic">■</span>정지</button>
+    </div><div class="glabel">재생</div></div>
+    <div class="grp"><div class="items">
+      <div class="rctl">빠르기<select id="speedSel"><option value="0.5">0.5배</option><option value="0.75">0.75배</option><option value="1" selected>보통</option><option value="1.25">1.25배</option><option value="1.5">1.5배</option></select></div>
+      <div class="rctl"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="accompChk"> 코드 반주</label></div>
+    </div><div class="glabel">설정</div></div>
+  </div>
+</div>
+
+<div class="doctabs" id="doctabs" role="tablist" aria-label="문서" hidden></div>
+<main class="work" id="work">
+  <div class="paper" id="paper"><div class="host" id="host"></div></div>
+</main>
+
+<div class="statusbar" id="statusbar">
+  <span class="cell" id="sbPage">1쪽</span>
+  <span class="cell" id="sbSel">선택 없음</span>
+  <span class="cell kbd-hint">←→ 음 이동 · ↑↓ 높이 · 1 2 4 8 길이 · Del 삭제 · Ctrl+Z 되돌리기</span>
+  <span class="cell" id="sbKey"></span>
+  <span class="cell" id="sbMeter"></span>
+  <span class="cell" id="sbTempo"></span>
+  <button class="warnbtn" id="sbWarn" hidden></button>
+  <span class="zoom"><button data-act="zoomout" aria-label="축소">−</button><span id="sbZoom">100%</span><button data-act="zoomin" aria-label="확대">＋</button></span>
+</div>
+<div class="pickbar" id="pickbar" role="status" hidden><span id="pickMsg"></span><button id="pickCancel">취소</button></div>
+<div class="toast" id="toast" role="status" hidden><span id="toastMsg"></span><button id="toastBtn" hidden></button></div>
+
+<div class="sheet" id="dlgOpen" hidden><div class="card" role="dialog" aria-labelledby="dlgOpenT">
+  <header><span id="dlgOpenT">사진·PDF 열기와 악보 읽기</span><button data-close aria-label="닫기">✕</button></header>
+  <div class="body">
+    <label class="drop" id="drop" tabindex="0"><strong>사진 또는 PDF 선택</strong><span>여러 장 가능 · JPG, PNG, PDF</span>
+      <input id="file" type="file" accept="image/*,application/pdf" multiple hidden></label>
+    <div class="thumbs" id="thumbs"></div>
+    <div class="hint" id="readStatus"></div>
+    <p class="hint">읽는 동안 화면이 꺼지지 않게 해 둡니다. 창을 닫거나 다른 앱으로 오래 나가 있으면 멈추지만, 읽은 쪽은 계정에 저장되어 있어 다시 열면 남은 쪽부터 이어서 읽습니다. 박자가 맞지 않는 마디는 자동으로 한 번 더 고칩니다.</p>
+  </div>
+  <footer><button class="btn" id="stopBtn" hidden>중지</button><button class="btn" data-close>닫기</button><button class="btn primary" id="readBtn" disabled>악보 읽기</button></footer>
+</div></div>
+
+<div class="sheet" id="dlgNew" hidden><div class="card" role="dialog" aria-labelledby="dlgNewT">
+  <header><span id="dlgNewT">새 악보</span><button data-close aria-label="닫기">✕</button></header>
+  <div class="body"><div class="grid2">
+    <label>제목<input id="nsTitle" type="text" value="새 악보"></label>
+    <label>편성<select id="nsType">
+      <option value="treble">멜로디 (높은음자리표)</option><option value="bass">멜로디 (낮은음자리표)</option>
+      <option value="piano">피아노 (2단)</option><option value="vpiano">노래 + 피아노 (3단)</option>
+      <option value="satb">합창 (소프라노·알토·테너·베이스)</option></select></label>
+    <label>조<select id="nsKey"><option>C</option><option>G</option><option>D</option><option>A</option><option>E</option><option>F</option><option>Bb</option><option>Eb</option><option>Ab</option><option>Am</option><option>Em</option><option>Dm</option></select></label>
+    <label>박자<select id="nsMeter"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option><option>2/2</option></select></label>
+    <label>빠르기 (♩=)<input id="nsTempo" type="number" min="30" max="240" value="90"></label>
+    <label>마디 수<input id="nsBars" type="number" min="1" max="200" value="8"></label>
+  </div><p class="hint">쉼표로 채운 빈 악보가 만들어집니다. 쉼표를 누르고 ‘입력’ 탭의 ‘쉼표↔음표’로 음표를 넣으세요. 지금 악보는 되돌리기로 다시 불러올 수 있습니다.</p></div>
+  <footer><button class="btn" data-close>취소</button><button class="btn primary" id="nsBtn">만들기</button></footer>
+</div></div>
+
+<div class="sheet" id="dlgPage" hidden><div class="card" role="dialog" aria-labelledby="dlgPageT">
+  <header><span id="dlgPageT">쪽 모양</span><button data-close aria-label="닫기">✕</button></header>
+  <div class="body"><div class="grid2">
+    <label>한 줄에 넣을 마디<select id="pcPerLine"><option value="auto">자동 (권장)</option><option value="2">2마디 정도</option><option value="3">3마디 정도</option><option value="4">4마디 정도</option><option value="5">5마디 정도</option><option value="6">6마디 정도</option><option value="orig">원본 악보대로</option><option value="fit">휴대폰 화면 폭에 맞춤</option></select></label>
+    <label>한 쪽에 넣을 줄<select id="pcPerPage"><option value="auto">자동 (쪽이 찰 때까지)</option><option value="3">3줄</option><option value="4">4줄</option><option value="5">5줄</option><option value="6">6줄</option><option value="7">7줄</option><option value="8">8줄</option></select></label>
+    <label>악보 크기<select id="pcScale"><option value="0.78">작게</option><option value="0.9">보통</option><option value="1.05">크게</option><option value="1.2">아주 크게</option></select></label>
+    <label>줄 사이 간격<select id="pcGap"><option value="normal">보통</option><option value="wide">넓게</option></select></label>
+  </div><p class="hint">모든 줄이 쪽 폭에 딱 맞게 정리됩니다. 음표가 빽빽한 곳은 정한 마디 수보다 적게 넣어 겹치지 않게 합니다. PDF로 저장할 때는 한 쪽 안의 줄 간격을 고르게 벌려 쪽을 채웁니다. ‘인쇄 미리보기’로 저장될 모양을 확인할 수 있습니다. 한 쪽에 넣을 줄 수가 쪽 높이를 넘으면 들어가는 만큼만 넣습니다.</p></div>
+  <footer><button class="btn" data-close>취소</button><button class="btn primary" id="pcApply">적용</button></footer>
+</div></div>
+
+<div class="sheet" id="dlgApiKey" hidden><div class="card" role="dialog" aria-labelledby="dlgApiKeyT">
+  <header><span id="dlgApiKeyT">Claude API 키</span><button data-close aria-label="닫기">✕</button></header>
+  <div class="body">
+    <p class="hint">악보 사진을 읽을 때 쓰는 키입니다. 운동 코치 앱에 넣은 키가 있으면 그대로 같이 씁니다. 키는 이 휴대폰 브라우저에만 저장되고 Anthropic으로만 보내집니다.</p>
+    <label>API 키<input id="apiKeyIn" type="password" autocomplete="off" placeholder="sk-ant-..."></label>
+    <p class="hint" id="apiKeyState"></p>
+  </div>
+  <footer><button class="btn" id="apiKeyDel">지우기</button><button class="btn" data-close>취소</button><button class="btn primary" id="apiKeySave">저장</button></footer>
+</div></div>
+<input id="backupFile" type="file" accept="application/json,.json,text/plain" hidden>
+
+<div class="sheet" id="dlgInfo" hidden><div class="card" role="dialog" aria-labelledby="dlgInfoT">
+  <header><span id="dlgInfoT">악보 정보</span><button data-close aria-label="닫기">✕</button></header>
+  <div class="body"><div class="grid2">
+    <label>제목<input id="inTitle" type="text"></label>
+    <label>작곡가<input id="inComposer" type="text"></label>
+    <label>빠르기 (♩=)<input id="inTempo" type="number" min="20" max="300" placeholder="표시 없음"></label>
+    <label>박자<input id="inMeter" type="text" placeholder="4/4"></label>
+  </div></div>
+  <footer><button class="btn" data-close>취소</button><button class="btn primary" id="inApply">적용</button></footer>
+</div></div>
+
+<div class="sheet" id="dlgKey" hidden><div class="card" role="dialog" aria-labelledby="dlgKeyT">
+  <header><span id="dlgKeyT">조 바꾸기</span><button data-close aria-label="닫기">✕</button></header>
+  <div class="body">
+    <div>지금 조 <b id="curKeyLbl"></b> → 바꿀 조 <b id="tgtKeyLbl"></b> <span class="hint" id="stepLbl"></span></div>
+    <div class="seg" role="group" aria-label="옮기는 방향"><button data-dir="near" aria-pressed="true">가까운 쪽</button><button data-dir="up" aria-pressed="false">위로</button><button data-dir="down" aria-pressed="false">아래로</button></div>
+    <div class="keys" id="keys"></div>
+    <p class="hint">음표, 조표, 코드 기호가 모두 함께 바뀝니다. 되돌리기로 취소할 수 있습니다.</p>
+  </div>
+  <footer><button class="btn" data-close>취소</button><button class="btn primary" id="keyApply">적용</button></footer>
+</div></div>
+
+<div class="sheet" id="dlgClef" hidden><div class="card" role="dialog" aria-labelledby="dlgClefT">
+  <header><span id="dlgClefT">음자리표</span><button data-close aria-label="닫기">✕</button></header>
+  <div class="body"><div class="cleflist" id="clefList"></div>
+    <p class="hint">높은음↔낮은음으로 바꿀 때는 덧줄이 많아지지 않게 옥타브를 함께 옮겨 적도록 미리 골라 둡니다. 소리 높이를 그대로 두려면 옥타브를 ‘그대로’로 고르세요.</p></div>
+  <footer><button class="btn" data-close>취소</button><button class="btn primary" id="clefApply">적용</button></footer>
+</div></div>
+
+<div class="sheet" id="dlgText" hidden><div class="card" role="dialog" aria-labelledby="dlgTextT">
+  <header><span id="dlgTextT">텍스트로 고치기 (ABC)</span><button data-close aria-label="닫기">✕</button></header>
+  <div class="body"><p class="hint">악보 전체가 ABC 문법 텍스트로 들어 있습니다. 가사나 화음 속 음 하나처럼 도구로 안 되는 것을 고칠 때 씁니다.</p>
+    <textarea id="abcEdit" spellcheck="false" aria-label="ABC 악보"></textarea></div>
+  <footer><button class="btn" data-close>취소</button><button class="btn primary" id="textApply">적용</button></footer>
+</div></div>
+
+<div class="sheet" id="dlgRhythm" hidden><div class="card" role="dialog" aria-labelledby="dlgRhythmT">
+  <header><span id="dlgRhythmT">박자 검사</span><button data-close aria-label="닫기">✕</button></header>
+  <div class="body"><div id="rhythmMsg"></div><ul class="problist" id="rhythmList"></ul></div>
+  <footer><button class="btn" data-close>닫기</button><button class="btn primary" id="rhythmFix">Claude로 고치기</button></footer>
+</div></div>
+
+<div id="hiddenRender" aria-hidden="true"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/abcjs@6.6.4/dist/abcjs-basic-min.js"></script>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const RM = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+const EXAMPLE = `X:1
+T:환희의 송가 (예시)
+C:L. v. Beethoven
+M:4/4
+L:1/4
+Q:1/4=100
+K:D
+"D"F F G A | "A"A G F E | "D"D D E F | "A"F3/2 E/ E2 |
+"D"F F G A | "A"A G F E | "D"D D E F | "A"E3/2 "D"D/ D2 |
+"A"E E F D | "A"E F/G/ F D | "A"E F/G/ F E | "D"D E "A"A,2 |
+"D"F F G A | "A"A G F E | "D"D D E F | "A"E3/2 "D"D/ D2 |]`;
+
+// ================= state =================
+let score = EXAMPLE, isExample = true;
+// several documents: [0] is the full score, the rest are part scores made from it
+let docs = [{name: "전체 악보", score: EXAMPLE}], active = 0, docStacks = [{u: [], r: []}];
+let uploads = [];
+let undoStack = [], redoStack = [];
+let sel = null;
+let part = "", viewMode = "doc";
+let layout = "orig", zoom = 1;
+let disp = {vo: null, off: 0, editable: true, text: ""};
+let voices = [];
+let sample = null, downloads = null, ctl = null;
+try{ layout = localStorage.getItem("layout") || "orig"; zoom = +localStorage.getItem("zoom") || 1; }catch(e){}
+
+let toastT;
+function toast(msg, opts = {}){
+  const t = $("toast"); $("toastMsg").textContent = msg; t.classList.toggle("err", !!opts.err); t.hidden = false;
+  const b = $("toastBtn"); b.hidden = !opts.action; if(opts.action){ b.textContent = opts.action; b.onclick = () => { t.hidden = true; opts.onAction(); }; }
+  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, opts.ms || (opts.action ? 8000 : 3500));
+}
+
+// ================= keys =================
+const NAMES_MAJ = ["C","D♭","D","E♭","E","F","F♯","G","A♭","A","B♭","B"];
+const NAMES_MIN = ["Cm","C♯m","Dm","E♭m","Em","Fm","F♯m","Gm","G♯m","Am","B♭m","Bm"];
+const KO_LETTER = {C:"다",D:"라",E:"마",F:"바",G:"사",A:"가",B:"나"};
+function koName(name, minor){ const acc = name[1]; return (acc==="♯"?"올림":acc==="♭"?"내림":"") + KO_LETTER[name[0]] + (minor?"단조":"장조"); }
+function parseKey(abc){
+  const line = (abc.match(/^K:[^\n]*/m)||["K:C"])[0];
+  const m = line.match(/^K:\s*([A-Ga-g])([#b]?)\s*(m(?!aj|ix)\w*|min\w*|aeo\w*)?/);
+  if(!m) return {pc:0, minor:false};
+  const base = {C:0,D:2,E:4,F:5,G:7,A:9,B:11}[m[1].toUpperCase()];
+  return {pc:(base + (m[2]==="#"?1:m[2]==="b"?-1:0) + 12) % 12, minor:!!m[3]};
+}
+function keyName(pc, minor){ return (minor?NAMES_MIN:NAMES_MAJ)[pc]; }
+function keyLabel(pc, minor){ const n = keyName(pc, minor); return `${koName(n, minor)} (${n})`; }
+
+// ================= ABC helpers =================
+function headerFields(abc){
+  const head = abc.split(/^K:.*$/m)[0] + ((abc.match(/^K:.*$/m) || [""])[0]);
+  const f = k => { const m = head.match(new RegExp("^" + k + ":\\s*(.*)$", "m")); return m ? m[1].trim() : null; };
+  return {M:f("M"), L:f("L"), Q:f("Q"), K:f("K"), T:f("T"), C:f("C")};
+}
+function mergeAbc(list){
+  if(!list.length) return "";
+  let out = list[0].trim(), prev = headerFields(list[0]);
+  for(const t of list.slice(1)){
+    const lines = t.trim().split("\n"), kIdx = lines.findIndex(l => /^K:/.test(l));
+    const head = kIdx >= 0 ? lines.slice(0, kIdx + 1) : [];
+    const body = kIdx >= 0 ? lines.slice(kIdx + 1) : lines.filter(l => !/^X:/.test(l));
+    const info = headerFields(t), add = [];
+    ["M","L","Q"].forEach(k => { if(info[k] && info[k] !== prev[k]) add.push(`${k}:${info[k]}`); });
+    if(info.K && info.K !== prev.K) add.push(`K:${info.K}`);
+    head.filter(l => /^V:/.test(l)).forEach(l => add.push(l));
+    out += "\n" + [...add, ...body].join("\n");
+    Object.keys(info).forEach(k => { if(info[k]) prev[k] = info[k]; });
+  }
+  return out;
+}
+function ensureTempo(abc){
+  const head = abc.split(/^K:.*$/m)[0];
+  if(/^Q:/m.test(head)) return abc;
+  const mm = head.match(/^M:\s*(\d+)\/(\d+)/m), num = mm ? +mm[1] : 4, den = mm ? +mm[2] : 4;
+  const q = (den === 8 && num % 3 === 0 && num > 3) ? "3/8=60" : den === 2 ? "1/2=60" : den === 8 ? "1/8=150" : "1/4=88";
+  return abc.replace(/^(K:[^\n]*)$/m, `%%printtempo false\nQ:${q}\n$1`);
+}
+// abcjs starts each new line with the most recently read key, whichever voice set it; on some browsers (iPhone Safari)
+// a key change in the middle of one voice's line then leaks into the next voice's line. Pin each voice line to its own key.
+const KEY_TOKEN = /^\s*([A-G][#b]?(?:m|min|maj|ion|dor|phr|lyd|mix|aeo|loc)?|none|HP|Hp)(?=\s|$)/i;
+function keyPart(field){ const m = field.match(KEY_TOKEN); return m ? m[1] : null; }
+function pinLineKeys(abc, skipVoice){
+  const lines = abc.split("\n"), kIdx = lines.findIndex(l => /^K:/.test(l));
+  if(kIdx < 0) return {text: abc, inserts: []};
+  let global = keyPart(lines[kIdx].slice(2)) || "C";
+  const vkey = {}; let cur = null, pos = 0; const inserts = [], out = [];
+  // each voice's clef and octave, so the pinned key does not also reset the clef
+  const vclef = {}, voct = {};
+  voicesOf(abc).forEach(v => { vclef[v.id] = v.clef || "treble"; });
+  lines.forEach(l => { const m = l.match(/^V:\s*([^\s\]]+)([^\n]*)$/); if(m){ const o = m[2].match(/octave=(-?\d+)/); if(o) voct[m[1]] = o[1]; } });
+  { const o = lines[kIdx].match(/octave=(-?\d+)/); if(o) voct._ = o[1]; }
+  lines.forEach((l, i) => {
+    let line = l;
+    if(i > kIdx){
+      let m;
+      if((m = l.match(/^K:(.*)$/))){ const k = keyPart(m[1]); if(k){ global = k; Object.keys(vkey).forEach(v => vkey[v] = k); } }
+      else if((m = l.match(/^V:\s*([^\s\]]+)/))) cur = m[1];
+      else if(!/^[A-Za-z]:/.test(l) && !/^%/.test(l) && l.trim()){
+        const vm = l.match(/^\s*\[V:\s*([^\]\s]+)[^\]]*\]\s*/); if(vm) cur = vm[1];
+        const v = cur || "_"; if(!(v in vkey)) vkey[v] = global;
+        if(vkey[v] !== global && !(skipVoice && skipVoice.test(v))){
+          const at = vm ? vm[0].length : 0, txt = `[K:${vkey[v]} clef=${vclef[v] || "treble"}${voct[v] ? " octave=" + voct[v] : ""}] `;
+          line = l.slice(0, at) + txt + l.slice(at); inserts.push([pos + at, txt.length]);
+          global = vkey[v];
+        }
+        (l.match(/\[K:[^\]]*\]/g) || []).forEach(f => { const inner = f.slice(3, -1), k = keyPart(inner), c = clefIn(inner); if(k){ vkey[v] = k; global = k; } if(c) vclef[v] = c; });
+      }
+    }
+    out.push(line); pos += l.length + 1;
+  });
+  return {text: out.join("\n"), inserts};
+}
+// Two or more whole-measure rests in a row (in every staff at once) are drawn as one measure rest with the count above.
+let condenseOn = true, noCondense = false;
+try{ condenseOn = localStorage.getItem("condense") !== "0"; }catch(e){}
+function condenseRests(abc){
+  const none = {text: abc, edits: []};
+  if(/\[M:/.test(abc) || /^M:/m.test(abc.split(/^K:.*$/m).slice(1).join(""))) return none;
+  const lines = abc.split("\n"), kIdx = lines.findIndex(l => /^K:/.test(l)); if(kIdx < 0) return none;
+  const mm = (headerFields(abc).M || "4/4").match(/(\d+)\/(\d+)/), meter = mm ? +mm[1] / +mm[2] : 1, L = unitLen(abc);
+  const vs = voicesOf(abc), single = vs[0].id === "_";
+  let cur = single ? "_" : vs[0].id, pos = 0; const segs = {};
+  lines.forEach((l, i) => {
+    const lineStart = pos; pos += l.length + 1;
+    if(i <= kIdx) return;
+    let m;
+    if((m = l.match(/^V:\s*([^\s\]]+)/))){ cur = m[1]; return; }
+    if(/^[A-Za-z]:/.test(l) || /^%/.test(l) || !l.trim()) return;
+    const vm = l.match(/^\s*\[V:\s*([^\]\s]+)[^\]]*\]\s*/); if(vm) cur = vm[1];
+    const v = single ? "_" : cur, body = vm ? l.slice(vm[0].length) : l;
+    const parts = body.split(BAR_SPLIT); let off = lineStart + (vm ? vm[0].length : 0);
+    for(let k = 0; k < parts.length; k++){
+      const seg = parts[k];
+      if(k % 2 === 0 && seg.trim()){
+        let isRest = false, t = seg.trim();
+        if(/^(?:[zx][0-9]*\/*[0-9]*\s*)+$/.test(t)){
+          const tot = [...t.matchAll(/[zx]([0-9]*\/*[0-9]*)/g)].reduce((a, x) => a + durVal(x[1]) * L, 0);
+          isRest = Math.abs(tot - meter) < 1e-9;
+        } else if(/^Z1?$/.test(t)) isRest = true;
+        (segs[v] = segs[v] || []).push({line: i, start: off, end: off + seg.length, isRest, sep: parts[k + 1] || ""});
+      }
+      off += seg.length;
+    }
+  });
+  const ids = Object.keys(segs); if(!ids.length) return none;
+  const n = Math.min(...ids.map(v => segs[v].length)), edits = [];
+  const ok = m => ids.every(v => segs[v][m].isRest);
+  let m = 0;
+  while(m < n){
+    if(!ok(m)){ m++; continue; }
+    let e = m;
+    while(e + 1 < n && ok(e + 1) && ids.every(v => segs[v][e].sep === "|" && segs[v][e + 1].line === segs[v][m].line)) e++;
+    const cnt = e - m + 1;
+    if(cnt >= 2) ids.forEach(v => { const a = segs[v][m], b = segs[v][e]; edits.push({pos: a.start, del: b.end - a.start, ins: ` "^${cnt}"z${durStr(meter / L)} `}); });
+    m = e + 1;
+  }
+  if(!edits.length) return none;
+  edits.sort((x, y) => x.pos - y.pos);
+  let out = "", last = 0;
+  edits.forEach(ed => { out += abc.slice(last, ed.pos) + ed.ins; last = ed.pos + ed.del; ed.insLen = ed.ins.length; });
+  return {text: out + abc.slice(last), edits};
+}
+// position mapping through a list of replacements {pos, del, insLen} (sorted, in source coordinates)
+function mapFwd(edits, p){ let d = 0; for(const e of edits){ if(p >= e.pos + e.del) d += e.insLen - e.del; else if(p >= e.pos) return e.pos + d; else break; } return p + d; }
+function mapInv(edits, q){ let d = 0; for(const e of edits){ const s = e.pos + d; if(q < s) break; if(q < s + e.insLen) return e.pos; d += e.insLen - e.del; } return q - d; }
+// make "^n" counts bold and centred over their rest
+function styleRestCounts(root){
+  root.querySelectorAll("text.abcjs-annotation").forEach(t => {
+    if(!/^\d+$/.test(t.textContent.trim())) return;
+    const g = t.parentNode, rest = g && g.querySelector('[data-name^="rests."]'); if(!rest) return;
+    try{ const b = rest.getBBox(); t.setAttribute("x", b.x + b.width / 2); t.setAttribute("text-anchor", "middle");
+      t.style.fontWeight = "700"; t.style.fontSize = "24px"; t.style.fontFamily = "serif";
+      t.querySelectorAll("tspan").forEach(sp => { sp.setAttribute("x", b.x + b.width / 2); }); }catch(e){}
+  });
+}
+// page layout settings: measures per line, lines per page, music size, spacing between lines
+let pageCfg = {perLine: "auto", perPage: "auto", scale: "0.9", gap: "normal"};
+try{ Object.assign(pageCfg, JSON.parse(localStorage.getItem("pageCfg") || "{}")); }catch(e){}
+if(!["auto", "orig", "fit", "2", "3", "4", "5", "6"].includes(pageCfg.perLine)) pageCfg.perLine = "auto";
+if(!["0.78", "0.9", "1.05", "1.2"].includes(pageCfg.scale)) pageCfg.scale = "0.9";
+function savePageCfg(){ try{ localStorage.setItem("pageCfg", JSON.stringify(pageCfg)); }catch(e){} }
+function countMeasures(text){
+  let M = 0;
+  try{ const t = ABCJS.parseOnly(text)[0];
+    (t.lines || []).forEach(l => { if(!l.staff) return; const v = l.staff[0].voices[0] || []; let seen = false;
+      v.forEach(e => { if(e.el_type === "bar"){ if(seen) M++; seen = false; } else if(e.el_type === "note") seen = true; }); if(seen) M++; });
+  }catch(e){}
+  return M;
+}
+// abcjs render options for the current page settings; "inner" is the on-screen width for the screen-fit mode
+function layoutOpts(text, inner, forPrint){
+  const sc = +pageCfg.scale || 1;
+  if(pageCfg.perLine === "fit"){
+    if(forPrint) return {...renderOpts(Math.round(700 / sc), 4, "fit"), scale: sc};
+    return renderOpts(Math.round(inner / (inner < 480 ? 0.8 : 1)), inner < 480 ? 2 : inner < 680 ? 3 : 4, "fit");
+  }
+  if(pageCfg.perLine === "orig") return {...renderOpts(Math.round(700 / sc), 4, "orig"), scale: sc};
+  const n = parseInt(pageCfg.perLine, 10) || 4;
+  const o = {...renderOpts(Math.round(700 / sc), n, "orig"), scale: sc};
+  o.wrap = {minSpacing: 1.7, maxSpacing: 2.7, preferredMeasuresPerLine: n};
+  return o;
+}
+function forDisplay(abc){
+  if(/^%%staffsep/m.test(abc)) return abc;
+  const wide = typeof pageCfg !== "undefined" && pageCfg.gap === "wide";
+  return abc.replace(/^(X:[^\n]*\n)/m, "$1%%staffsep " + (wide ? 90 : 60) + "\n%%sysstaffsep " + (wide ? 44 : 26) + "\n%%volume below\n%%dynamic below\n%%vocal below\n%%ornament above\n");
+}
+function headerLine(abc, k){ const m = abc.split(/^K:.*$/m)[0].match(new RegExp("^" + k + ":(.*)$", "m")); return m ? m[1].trim() : ""; }
+function setHeader(abc, k, val){
+  const kPos = abc.search(/^K:/m), headEnd = kPos < 0 ? abc.length : kPos;
+  const head = abc.slice(0, headEnd), rest = abc.slice(headEnd), re = new RegExp("^" + k + ":.*(\\n|$)", "m");
+  if(re.test(head)) return head.replace(re, val ? `${k}:${val}\n` : "") + rest;
+  if(!val) return abc;
+  if(k === "T") return abc.replace(/^(X:[^\n]*\n)/m, `$1T:${val}\n`);
+  return head + `${k}:${val}\n` + rest;
+}
+function extractAbc(text){
+  const f = text.match(/```(?:abc)?\s*\n([\s\S]*?)```/);
+  let t = (f ? f[1] : text).trim();
+  const i = t.search(/^X:/m); if(i>0) t = t.slice(i);
+  if(!/^X:/m.test(t)) t = "X:1\n" + t;
+  return t;
+}
+const CLEF_TOKEN = /\s+(?:clef=)?(?:treble|bass|alto|tenor|baritone|mezzo|soprano|perc|none)(?:\d|[+-]8)?(?=\s|$)/g;
+const CLEF_KO = {treble:"높은음자리표", bass:"낮은음자리표", alto:"가온음자리표(알토)", tenor:"테너음자리표"};
+const CLEF_CENTER = {treble:0, alto:-1, tenor:-1, bass:-2};
+function clefIn(attrs){ const m = (" "+attrs.replace(/"[^"]*"/g,"")).match(/\s(?:clef=)?(treble|bass|alto|tenor)\d?(?=[\s+-]|$)/); return m ? m[1] : null; }
+function voicesOf(abc){
+  const ids = [], info = {};
+  const re = /(?:^V:[ \t]*([^\s\]]+)([^\n]*)$)|(?:\[V:[ \t]*([^\s\]]+)([^\]]*)\])/gm; let m;
+  while((m = re.exec(abc))){
+    const id = m[1] || m[3], attrs = m[2] || m[4] || "";
+    if(!info[id]){ ids.push(id); info[id] = {id, name:null, clef:null}; }
+    const c = clefIn(attrs); if(c && !info[id].clef) info[id].clef = c;
+    const nm = attrs.match(/(?:name|nm)\s*=\s*"([^"]*)"/); if(nm && !info[id].name) info[id].name = nm[1];
+  }
+  const kClef = clefIn((abc.match(/^K:([^\n]*)/m)||["",""])[1]) || "treble";
+  if(!ids.length) return [{id:"_", name:null, clef:kClef}];
+  return ids.map(id => ({...info[id], clef: info[id].clef || kClef}));
+}
+function staffLabel(si){ return voices.length > 1 ? (voices[si]?.name || `${si+1}번째 보표`) : "악보"; }
+function setAttrs(attrs, set){
+  const a = attrs.replace(CLEF_TOKEN, "").replace(/\s+octave=-?\d+/g, "").replace(/\s+$/,"");
+  return a + ` clef=${set.clef}` + (set.oct ? ` octave=${set.oct}` : "");
+}
+function applyClefsTo(abc, clefSet){
+  const S = Object.fromEntries(Object.entries(clefSet).filter(([,v]) => v.clef !== "keep"));
+  if(!Object.keys(S).length) return abc;
+  if(S._) return abc.replace(/^(K:)([^\n]*)$/m, (all, pre, attrs) => pre + setAttrs(attrs, S._));
+  return abc.replace(/^(V:[ \t]*)([^\s\]]+)([^\n]*)$/gm, (all, pre, id, attrs) => S[id] ? pre + id + setAttrs(attrs, S[id]) : all);
+}
+function extractPart(abc, id){
+  const vs = voicesOf(abc); if(vs.length < 2) return abc;
+  const lines = abc.split("\n"), kIdx = lines.findIndex(l => /^K:/.test(l));
+  let cur = vs[0].id; const out = [];
+  lines.forEach((l, i) => {
+    if(/^%%(score|staves)/.test(l)) return;
+    let m;
+    if((m = l.match(/^V:\s*([^\s\]]+)/))){ cur = m[1]; if(cur === id) out.push(l); return; }
+    if(i <= kIdx){ out.push(l); if(i === kIdx) cur = vs[0].id; return; }
+    if((m = l.match(/^\s*\[V:\s*([^\]\s]+)/))) cur = m[1];
+    if(/^W:/.test(l) || /^%/.test(l) || (/^[A-Za-z]:/.test(l) && !/^w:/.test(l))){ out.push(l); return; }
+    if(cur === id) out.push(l);
+  });
+  return out.join("\n");
+}
+
+// ================= rendering =================
+const FMT = {titlefont:"serif 20 bold", subtitlefont:"serif 14", composerfont:"serif 12 italic",
+  gchordfont:"sans-serif 13 bold", vocalfont:"sans-serif 13", wordsfont:"sans-serif 13",
+  annotationfont:"sans-serif 12", tempofont:"sans-serif 12", partsfont:"sans-serif 12 bold", voicefont:"sans-serif 12"};
+function renderOpts(width, perLine, lay){
+  return {staffwidth:width, ...((lay || layout) === "fit" ? {wrap:{minSpacing:1.8, maxSpacing:2.8, preferredMeasuresPerLine:perLine}} : {}),
+    foregroundColor:"#111111", paddingleft:6, paddingright:6, paddingtop:6, paddingbottom:16,
+    add_classes:true, format:FMT, afterParsing: fixClefs};
+}
+function fixClefs(tune){
+  const cur = {};
+  (tune.lines || []).forEach(line => (line.staff || []).forEach((st, si) => {
+    const v = (st.voices || [])[0] || [];
+    const firstIdx = v.findIndex(e => e.el_type !== "stem");
+    if(firstIdx >= 0 && v[firstIdx].el_type === "clef"){ const {el_type, startChar, endChar, ...c} = v[firstIdx]; cur[si] = c; v.splice(firstIdx, 1); }
+    if(cur[si]) st.clef = {...cur[si]};
+    v.forEach(e => { if(e.el_type === "clef"){ const {el_type, startChar, endChar, ...c} = e; cur[si] = c; } });
+  }));
+}
+function recogAbc(){ return mergeAbc(uploads.filter(u => u.abc).map(u => u.abc)); }
+function paperWidth(){ const avail = $("work").clientWidth - 24; return Math.max(260, Math.min(avail, 820) * zoom); }
+function viewText(){
+  let text = score, editable = true, label = "";
+  if(viewMode === "recog"){ const r = recogAbc(); if(r){ text = r; editable = false; label = "인식 원본 (읽기 전용)"; } }
+  if(part && voicesOf(text).some(v => v.id === part)){
+    text = extractPart(text, part); editable = false;
+    const sh = +$("instSel").value || 0;
+    if(sh){ const h = $("hiddenRender"); h.textContent = ""; try{ text = ABCJS.strTranspose(text, ABCJS.renderAbc(h, text), sh); }catch(e){} h.textContent = ""; }
+    label = label || "파트보 (편집은 ‘전체 악보’에서)";
+  }
+  return {text, editable, label};
+}
+function render(keepPlaying){
+  if(!keepPlaying) stopPlay();
+  const paper = $("paper"), host = $("host");
+  const pw = paperWidth(); paper.style.width = pw + "px";
+  host.textContent = "";
+  const v = viewText();
+  disp = {vo: null, off: 0, editable: v.editable, text: v.text};
+  paper.classList.toggle("readonly", !!v.label); paper.dataset.label = v.label;
+  if(!v.text.trim()){ host.innerHTML = '<div class="empty">악보가 비어 있습니다.</div>'; afterRender(); return; }
+  const cond = (condenseOn && !noCondense) ? condenseRests(v.text) : {text: v.text, edits: []};
+  const pin = pinLineKeys(cond.text);
+  const shown = forDisplay(ensureTempo(pin.text)); disp.off = shown.length - pin.text.length;
+  disp.cond = cond.edits; disp.ins = pin.inserts.map(([pos, len]) => ({pos, del: 0, insLen: len}));
+  const inner = pw * 0.9;
+  try{
+    disp.vo = ABCJS.renderAbc(host, shown, {...layoutOpts(shown, inner, false), responsive:"resize",
+      clickListener: (el) => onScoreClick(el)})[0];
+  }catch(e){ host.innerHTML = '<div class="empty">악보를 그리지 못했습니다. ‘편집 → 텍스트로 고치기’나 되돌리기를 써 주세요.</div>'; }
+  styleRestCounts(host); drawPageBreaks(); markSel(); afterRender();
+}
+let pageCount = 1;
+// vertical extent of each system, including ledger-line notes, chords, lyrics and marks
+function systemExtents(svg){
+  // measured from the drawn page (so any scaling is included), in the svg's own units;
+  // anchor on each drawn system (its staves) and give every mark, note and lyric to the nearest one
+  const sr = svg.getBoundingClientRect(); if(!sr.width) return [];
+  const f = 1;
+  const box = e => { const r = e.getBoundingClientRect(); return {x: (r.left - sr.left) * f, y: (r.top - sr.top) * f, w: r.width * f, h: r.height * f}; };
+  const anchors = [...svg.querySelectorAll("g.abcjs-staff-wrapper")].map(g => { const b = box(g); return [b.y, b.y + b.h]; }).sort((a, b) => a[0] - b[0]);
+  if(!anchors.length) return [];
+  const ext = anchors.map(a => [a[0], a[1]]); let x0 = Infinity, x1 = -Infinity;
+  svg.querySelectorAll("path, text").forEach(e => {
+    const b = box(e); if(!b.w && !b.h) return;
+    x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x + b.w);
+    const cy = b.y + b.h / 2; if(cy < anchors[0][0] - 60 && e.tagName === "text" && !e.closest('[class*="abcjs-l"]')) return; // title, composer
+    let best = 0, bd = Infinity;
+    anchors.forEach((a, i) => { const d = cy < a[0] ? a[0] - cy : cy > a[1] ? cy - a[1] : 0; if(d < bd){ bd = d; best = i; } });
+    ext[best][0] = Math.min(ext[best][0], b.y); ext[best][1] = Math.max(ext[best][1], b.y + b.h);
+  });
+  ext.bx = isFinite(x0) ? [x0, x1] : null;
+  return ext;
+}
+function cutBetween(a, b){ return a[1] < b[0] ? (a[1] + b[0]) / 2 : b[0] - 2; }
+function drawPageBreaks(){
+  const host = $("host"), svg = host.querySelector("svg"); pageCount = 1;
+  if(!svg) return;
+  const W = svg.getBoundingClientRect().width; if(!W) return;
+  const scale = 1;
+  const pageH = W * 1.414 * 0.88 / 0.9;
+  const sys = systemExtents(svg);
+  let pageStart = 0, onPage = 1; const fixedPP = parseInt(pageCfg.perPage, 10);
+  for(let i = 1; i < sys.length; i++){
+    onPage++;
+    if((fixedPP > 0 && onPage > fixedPP) || sys[i][1] - pageStart > pageH){ onPage = 1;
+      const cut = cutBetween(sys[i-1], sys[i]); pageCount++;
+      const d = document.createElement("div"); d.className = "pbreak"; d.style.top = (cut * scale) + "px";
+      const s = document.createElement("span"); s.textContent = `${pageCount}쪽`; d.append(s); host.append(d);
+      pageStart = cut;
+    }
+  }
+}
+function afterRender(){
+  const f = headerFields(score), k = parseKey(score);
+  $("docName").textContent = (f.T || "제목 없음") + (active ? ` — ${docs[active].name}` : "") + (part ? ` — ${voices.find(v => v.id === part)?.name || part}` : "");
+  $("sbPage").textContent = `전체 ${pageCount}쪽`;
+  $("sbKey").textContent = keyLabel(k.pc, k.minor);
+  $("sbMeter").textContent = f.M ? `박자 ${f.M}` : "";
+  $("sbTempo").textContent = f.Q ? `♩${f.Q.replace(/^.*=/, "=")}` : "";
+  $("sbZoom").textContent = Math.round(zoom * 100) + "%";
+  document.querySelectorAll('[data-act="preview"]').forEach(b => b.classList.toggle("on", previewOn));
+  showPreview();
+  document.querySelector('[data-act="condense"]').classList.toggle("on", condenseOn);
+  document.querySelector('[data-act="recog"]').classList.toggle("on", viewMode === "recog");
+  document.querySelector('[data-act="recog"]').disabled = !recogAbc();
+  updateTools();
+}
+let rT, lastW = 0;
+addEventListener("resize", () => { clearTimeout(rT); rT = setTimeout(() => { const w = $("work").clientWidth; if(Math.abs(w - lastW) > 30){ lastW = w; render(); } }, 250); });
+
+// ================= documents & part splitting =================
+// staff groups from %%score: "{2 3}" (a piano's two hands) stays together; otherwise each voice alone,
+// joining neighbours whose names share a first word ("Piano RH", "Piano LH")
+function groupsOf(abc){
+  const vs = voicesOf(abc).filter(v => v.id !== "_"); if(vs.length < 2) return [];
+  const ids = new Set(vs.map(v => v.id)), line = (abc.split(/^K:.*$/m)[0].match(/^%%(?:score|staves)\s+(.*)$/m) || [])[1];
+  let groups = [];
+  if(line){
+    const re = /[{[(]([^}\])]*)[}\])]|([^\s{}[\]()|]+)/g; let m;
+    while((m = re.exec(line))){ const g = (m[1] != null ? m[1].split(/[\s|]+/) : [m[2]]).filter(x => ids.has(x)); if(g.length) groups.push(g); }
+    const seen = new Set(groups.flat()); vs.forEach(v => { if(!seen.has(v.id)) groups.push([v.id]); });
+  } else {
+    vs.forEach(v => { const w = (v.name || "").split(/\s+/)[0].toLowerCase(), last = groups[groups.length - 1];
+      const lw = last && ((vs.find(x => x.id === last[0]).name || "").split(/\s+/)[0].toLowerCase());
+      if(last && w && w === lw) last.push(v.id); else groups.push([v.id]); });
+  }
+  return groups;
+}
+function groupName(abc, g, i){
+  const vs = voicesOf(abc), names = g.map(id => vs.find(v => v.id === id)?.name || "");
+  if(g.length > 1){
+    const first = names.map(n => n.split(/\s+/)[0]).filter(Boolean);
+    if(first.length === g.length && first.every(w => w.toLowerCase() === first[0].toLowerCase())) return /piano|피아노/i.test(first[0]) ? "피아노" : first[0];
+    if(names.some(n => /piano|피아노|RH|LH|오른손|왼손/i.test(n))) return "피아노";
+    return names.filter(Boolean).join("·") || `${i + 1}번째 파트`;
+  }
+  const n = names[0]; return /^voice$/i.test(n) ? "Voice" : (n || `${i + 1}번째 파트`);
+}
+function extractVoices(abc, ids, title){
+  const keep = new Set(ids), vs = voicesOf(abc), lines = abc.split("\n"), kIdx = lines.findIndex(l => /^K:/.test(l));
+  const scoreLine = "%%score " + (ids.length > 1 ? "{" + ids.join(" ") + "}" : ids[0]);
+  let cur = vs[0].id; const out = []; let titled = false;
+  lines.forEach((l, i) => {
+    if(/^%%(score|staves)/.test(l)){ out.push(scoreLine); return; }
+    let m;
+    if((m = l.match(/^V:\s*([^\s\]]+)/))){ cur = m[1]; if(keep.has(cur)) out.push(l); return; }
+    if(i <= kIdx){
+      out.push(l);
+      if(!titled && /^T:/.test(l)){ out.push(`T:${title}`); titled = true; }
+      if(i === kIdx){ if(!titled){ out.splice(out.length - 1, 0, `T:${title}`); titled = true; } cur = vs[0].id; }
+      return;
+    }
+    if((m = l.match(/^\s*\[V:\s*([^\]\s]+)/))) cur = m[1];
+    if(/^W:/.test(l) || /^%/.test(l) || (/^[A-Za-z]:/.test(l) && !/^w:/.test(l))){ out.push(l); return; }
+    if(keep.has(cur)) out.push(l);
+  });
+  return out.join("\n");
+}
+function makeParts(auto){
+  if(active !== 0) switchDoc(0, true);
+  const main = docs[0].score, groups = groupsOf(main);
+  if(groups.length < 2){ if(auto && docs.length > 1){ docs = [docs[0]]; docStacks = [docStacks[0]]; buildDocTabs(); saveState(); } if(!auto) toast("나눌 파트가 없습니다. 보표가 하나뿐인 악보입니다."); return ""; }
+  const parts = groups.map((g, i) => { const name = groupName(main, g, i); return {name, score: extractVoices(main, g, name)}; });
+  docs = [docs[0], ...parts]; docStacks = [docStacks[0], ...parts.map(() => ({u: [], r: []}))];
+  buildDocTabs(); saveState();
+  return parts.map(p => p.name).join(", ");
+}
+function switchDoc(i, quiet){
+  if(i === active || !docs[i]) return;
+  docs[active].score = score; docStacks[active] = {u: undoStack, r: redoStack};
+  active = i; score = docs[i].score; undoStack = docStacks[i].u; redoStack = docStacks[i].r;
+  sel = null; part = ""; viewMode = "doc"; endPick();
+  if(!quiet){ docChanged(); }
+  else { voices = voicesOf(score); buildPartSel(); buildDocTabs(); }
+}
+function buildDocTabs(){
+  const bar = $("doctabs"); bar.textContent = ""; bar.hidden = docs.length < 2;
+  docs.forEach((d, i) => {
+    const t = document.createElement("div"); t.className = "doctab"; t.setAttribute("role", "tab"); t.setAttribute("aria-selected", i === active); t.tabIndex = 0;
+    const lbl = document.createElement("span"); lbl.textContent = d.name; t.append(lbl);
+    t.onclick = e => { if(e.target.closest(".x")) return; switchDoc(i); };
+    t.onkeydown = e => { if(e.key === "Enter") switchDoc(i); };
+    if(i > 0){
+      const x = document.createElement("button"); x.className = "x"; x.textContent = "✕"; x.setAttribute("aria-label", `${d.name} 닫기`);
+      x.onclick = () => {
+        const removed = docs[i], st = docStacks[i];
+        if(active === i) switchDoc(0, true);
+        docs.splice(i, 1); docStacks.splice(i, 1); if(active > i) active--;
+        docChanged();
+        toast(`‘${removed.name}’ 악보를 닫았습니다.`, {action: "되돌리기", onAction: () => { docs.splice(i, 0, removed); docStacks.splice(i, 0, st); if(active >= i) active++; docChanged(); }});
+      };
+      t.append(x);
+    }
+    bar.append(t);
+  });
+}
+
+// ================= document changes =================
+function commit(newAbc, newSel, msg){
+  if(newAbc === score) return;
+  undoStack.push({abc: score, sel: sel?.start}); if(undoStack.length > 300) undoStack.shift();
+  redoStack = [];
+  score = newAbc; isExample = false;
+  sel = newSel == null ? null : {start: newSel, end: newSel};
+  docChanged();
+  if(msg) toast(msg);
+}
+function docChanged(){ docs[active].score = score; voices = voicesOf(score); buildPartSel(); buildDocTabs(); render(); updateRhythm(); saveState(); }
+function undoRedo(isUndo){
+  const from = isUndo ? undoStack : redoStack, to = isUndo ? redoStack : undoStack;
+  const u = from.pop(); if(!u){ toast(isUndo ? "되돌릴 것이 없습니다." : "다시 실행할 것이 없습니다."); return; }
+  to.push({abc: score, sel: sel?.start});
+  score = u.abc; isExample = false; sel = u.sel == null ? null : {start: u.sel, end: u.sel};
+  docChanged();
+}
+
+// ================= selection & note editing =================
+const LETTERS = "CDEFGAB";
+const NOTE_RE = /^((?:"[^"]*"\s*|![^!]*!\s*|\+[^+]*\+\s*|[.~HLMOPSTuv]\s*)*)(\{[^}]*\})?(\[[^\]]*\]|(?:\^\^|\^|__|_|=)?[A-Ga-g][,']*|[zxZX])([0-9]*\/*[0-9]*)([\s\S]*)$/;
+const DOTTABLE = [1, 0.5, 0.25, 0.125, 0.0625];
+const PITCH_G = /(\^\^|\^|__|_|=)?([A-Ga-g])([,']*)/g;
+function parsePitch(t){ const m = t.match(/^(\^\^|\^|__|_|=)?([A-Ga-g])([,']*)$/); if(!m) return null;
+  let oct = m[2] === m[2].toLowerCase() ? 5 : 4; for(const c of m[3]) oct += c === "'" ? 1 : -1;
+  return {acc: m[1] || "", idx: oct * 7 + LETTERS.indexOf(m[2].toUpperCase())}; }
+function pitchStr(acc, idx){ const oct = Math.floor(idx / 7), L = LETTERS[((idx % 7) + 7) % 7];
+  return acc + (oct >= 5 ? L.toLowerCase() + "'".repeat(oct - 5) : L + ",".repeat(4 - oct)); }
+function mapPitches(core, fn){ return core.replace(PITCH_G, (m0) => { const p = parsePitch(m0); return p ? fn(p) : m0; }); }
+function durVal(d){ if(!d) return 1; const m = d.match(/^(\d*)(\/*)(\d*)$/); if(!m) return 1;
+  const num = m[1] ? +m[1] : 1; if(!m[2]) return num; const den = m[3] ? +m[3] : Math.pow(2, m[2].length); return num / den; }
+function durStr(v){ let den = 1; while(Math.abs(v * den - Math.round(v * den)) > 1e-9 && den < 128) den *= 2;
+  let num = Math.round(v * den); const g = (a, b) => b ? g(b, a % b) : a; const k = g(num, den); num /= k; den /= k;
+  return num === den ? "" : den === 1 ? String(num) : (num === 1 ? "/" + den : num + "/" + den); }
+function unitLen(abc){ const L = headerFields(abc).L; if(L){ const m = L.match(/(\d+)\s*\/\s*(\d+)/); if(m) return +m[1] / +m[2]; }
+  const M = headerFields(abc).M; const mm = M && M.match(/(\d+)\s*\/\s*(\d+)/); return (mm && +mm[1] / +mm[2] < 0.75) ? 1/16 : 1/8; }
+function isDotted(v){ return DOTTABLE.some(d => Math.abs(v - d * 1.5) < 1e-9); }
+function noteEls(vo){
+  const out = [];
+  (vo?.lines || []).forEach(line => (line.staff || []).forEach((st, si) => ((st.voices || [])[0] || []).forEach(e => {
+    if(e.el_type === "note" && typeof e.startChar === "number") out.push({el: e, staff: si, clef: st.clef?.type});
+  })));
+  return out;
+}
+function toDisp(sp){ return mapFwd(disp.ins || [], mapFwd(disp.cond || [], sp)) + disp.off; }
+function toScore(dp){ return mapInv(disp.cond || [], mapInv(disp.ins || [], dp - disp.off)); }
+function toDispOld(sp){ let d = sp; (disp.ins || []).forEach(([p, n]) => { if(sp >= p) d += n; }); return d + disp.off; }
+function toScoreOld(dp){ let x = dp - disp.off; for(const [p, n] of (disp.ins || [])){ if(x >= p + n) x -= n; else if(x >= p){ x = p; break; } else break; } return x; }
+function findEl(vo, pos){ const els = noteEls(vo); return els.find(x => x.el.startChar === pos) || els.find(x => x.el.startChar <= pos && pos < x.el.endChar) || null; }
+let gesture = {x: 0, y: 0, moved: false}, lastTap = {key: null, t: 0};
+(() => {
+  const w = document.getElementById("work");
+  const down = e => { const pt = e.touches ? e.touches[0] : e; gesture = {x: pt.clientX, y: pt.clientY, moved: false}; };
+  const move = e => { const pt = e.touches ? e.touches[0] : e; if(Math.hypot(pt.clientX - gesture.x, pt.clientY - gesture.y) > 8) gesture.moved = true; };
+  w.addEventListener("pointerdown", down, true); w.addEventListener("touchstart", down, {capture: true, passive: true});
+  w.addEventListener("pointermove", move, true); w.addEventListener("touchmove", move, {capture: true, passive: true});
+  w.addEventListener("pointercancel", () => { gesture.moved = true; }, true);
+})();
+function onScoreClick(el){
+  if(previewOn) return;
+  if(gesture.moved) return;                                  // that was a scroll, not a tap
+  const key = el && el.startChar, now = Date.now();
+  if(key === lastTap.key && now - lastTap.t < 600) return;   // same tap reported twice
+  lastTap = {key, t: now};
+  if(pick){ onPickClick(el); return; }
+  if(!disp.editable){ toast(viewMode === "recog" ? "인식 원본은 읽기 전용입니다. ‘보기 → 인식 원본’을 다시 눌러 문서로 돌아가세요." : "파트보에서는 편집할 수 없습니다. ‘보기’에서 ‘전체 악보’를 고르세요."); return; }
+  if(typeof el.startChar !== "number" || el.el_type !== "note") return;
+  sel = {start: toScore(el.startChar), end: toScore(el.endChar)};
+  markSel(); updateTools();
+  const cur = document.querySelector('.menubar [aria-selected="true"]')?.dataset.tab;
+  if(!["input","measure","edit","play"].includes(cur)) showTab("input");
+}
+function moveSel(dir){
+  if(!sel || !disp.vo) return;
+  const els = noteEls(disp.vo).filter(x => x.staff === sel.staff), p = toDisp(sel.start);
+  const i = els.findIndex(x => x.el.startChar <= p && p < x.el.endChar), n = els[i + dir];
+  if(!n) return;
+  sel = {start: toScore(n.el.startChar), end: toScore(n.el.endChar)}; markSel(); updateTools();
+  const node = document.querySelector(".abcjs-edsel"), work = $("work");
+  if(node){ const r = node.getBoundingClientRect(), wr = work.getBoundingClientRect(); if(r.top < wr.top + 20 || r.bottom > wr.bottom - 20 || r.left < wr.left || r.right > wr.right) node.scrollIntoView({block:"center", inline:"center", behavior: RM()}); }
+}
+function markSel(){
+  document.querySelectorAll(".abcjs-edsel").forEach(e => e.classList.remove("abcjs-edsel"));
+  if(!disp.editable){ sel = null; return; }
+  if(!sel || !disp.vo) return;
+  const hit = findEl(disp.vo, toDisp(sel.start));
+  if(!hit){ sel = null; return; }
+  sel.start = toScore(hit.el.startChar); sel.end = toScore(hit.el.endChar); sel.staff = hit.staff; sel.clef = hit.clef;
+  while(sel.start < sel.end && /\s/.test(score[sel.start])) sel.start++;
+  while(sel.end > sel.start && /\s/.test(score[sel.end - 1])) sel.end--;
+  (hit.el.abselem?.elemset || []).forEach(n => n.classList?.add("abcjs-edsel"));
+}
+function measuresOf(abc){
+  const h = $("hiddenRender"); h.textContent = "";
+  let vo; try{ vo = ABCJS.renderAbc(h, abc)[0]; }catch(e){ return null; } finally { h.textContent = ""; }
+  const staffs = [];
+  (vo.lines || []).forEach(line => (line.staff || []).forEach((st, si) => {
+    const arr = staffs[si] || (staffs[si] = []); let cur = null;
+    ((st.voices || [])[0] || []).forEach(e => {
+      if(typeof e.startChar !== "number") return;
+      if(e.el_type === "bar"){ if(cur){ cur.barStart = e.startChar; cur.barEnd = e.endChar; arr.push(cur); cur = null; } else arr.push({lead: true, barStart: e.startChar, barEnd: e.endChar}); return; }
+      if(!cur) cur = {start: e.startChar, end: e.endChar, hasNote: false, dur: 0, mult: 0};
+      cur.end = Math.max(cur.end, e.endChar);
+      if(e.el_type === "note" && e.pitches && !e.rest){ for(const pp of e.pitches){ cur.minP = Math.min(cur.minP ?? 99, pp.pitch); cur.maxP = Math.max(cur.maxP ?? -99, pp.pitch); } }
+      if(e.el_type === "note"){ cur.hasNote = true; cur.clef = cur.clef || st.clef?.type; if(e.duration){ if(e.startTriplet) cur.mult = e.tripletMultiplier || 1; cur.dur += e.duration * (cur.mult || 1); if(e.endTriplet) cur.mult = 0; } }
+    });
+    if(cur){ cur.barStart = null; cur.barEnd = null; arr.push(cur); }
+  }));
+  const mf = vo.getMeterFraction();
+  return {all: staffs, staffs: staffs.map(a => a.filter(m => !m.lead && m.hasNote)), meter: (mf && mf.den) ? mf.num / mf.den : 1};
+}
+function measureAt(ms, staff, pos){ return (ms?.staffs[staff] || []).findIndex(m => pos >= m.start && pos < (m.barEnd != null ? m.barEnd : m.end + 1)); }
+function applyEdits(abc, edits){ edits.sort((a, b) => b.pos - a.pos); edits.forEach(e => { abc = abc.slice(0, e.pos) + e.text + abc.slice(e.pos + (e.del || 0)); }); return abc; }
+// tidy recognized text: hairpin ends stuck before a barline, and passages written far outside their staff's clef
+function moveTrailingHairpins(abc){
+  const re = /(!(?:crescendo|diminuendo|<|>)\)!)(\s*)(?=:*\||\])/g;
+  const NOTE_END = /((?:"[^"]*"|![^!]*!|[.~HLMOPSTuv])*(?:\[[^\]]*\]|(?:\^\^|\^|__|_|=)?[A-Ga-gzx][,']*)[0-9]*\/*[0-9]*[-)]*)(\s*)$/;
+  let out = "", last = 0, m;
+  while((m = re.exec(abc))){
+    const before = abc.slice(last, m.index), nm = before.match(NOTE_END);
+    if(!nm){ out += abc.slice(last, re.lastIndex); last = re.lastIndex; continue; }
+    const cut = before.length - nm[0].length;
+    out += before.slice(0, cut) + m[1] + nm[1] + nm[2] + m[2];
+    last = re.lastIndex;
+  }
+  return out + abc.slice(last);
+}
+function autoClefs(abc){
+  if(/\[K:[^\]]*clef/.test(abc)) return abc;
+  const ms = measuresOf(abc); if(!ms) return abc;
+  const edits = [], vs = voicesOf(abc);
+  const shifted = vs.map(v => new RegExp("^V:[ \\t]*" + v.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b[^\\n]*octave=-?[1-9]", "m").test(abc) || (v.id === "_" && /^K:[^\n]*octave=-?[1-9]/m.test(abc)));
+  ms.staffs.forEach((arr, si) => {
+    if(shifted[si]) return;
+    let runStart = -1, runClef = null;
+    const want = m => {
+      if(m.minP == null) return null;
+      if(m.clef === "bass" && m.minP >= 5) return "treble";
+      if(m.clef === "treble" && m.maxP <= -5) return "bass";
+      return null;
+    };
+    const first = m => { let a = m.start; while(/\s/.test(abc[a])) a++; return a; };
+    for(let i = 0; i <= arr.length; i++){
+      const w = i < arr.length ? want(arr[i]) : null;
+      if(w && runStart < 0){ runStart = i; runClef = w; }
+      else if((!w || w !== runClef) && runStart >= 0){
+        edits.push({pos: first(arr[runStart]), text: `[K:clef=${runClef}] `});
+        if(i < arr.length) edits.push({pos: first(arr[i]), text: `[K:clef=${arr[runStart].clef}] `});
+        runStart = w ? i : -1; runClef = w;
+      }
+    }
+  });
+  return edits.length ? applyEdits(abc, edits) : abc;
+}
+function tidyClefMarkers(abc){
+  let out = abc;
+  try{ const n = voicesOf(abc).length; for(let si = 0; si < n; si++) out = setRangeClef(out, si, 1, 0, "tenor"); }catch(e){ return abc; }
+  return out;
+}
+function cleanupAbc(abc){
+  let out = abc;
+  if(/\[K:\s*clef=[^\]]*\]\s*\[K:\s*clef=/.test(abc) || /\[K:\s*clef=/.test(abc)) out = tidyClefMarkers(out);
+  try{ out = moveTrailingHairpins(out); }catch(e){}
+  try{ out = autoClefs(out); }catch(e){}
+  return out;
+}
+let clip = null;
+function updateTools(){
+  const tok = sel ? score.slice(sel.start, sel.end) : "", m = tok.match(NOTE_RE);
+  const isRest = !!m && /^[zxZX]$/.test(m[3]);
+  document.querySelectorAll("[data-need]").forEach(b => { b.disabled = !sel || !disp.editable || (b.dataset.need === "note" && isRest); });
+  document.querySelector('[data-act="undo"]').disabled = !undoStack.length;
+  document.querySelector('[data-act="redo"]').disabled = !redoStack.length;
+  if(!clip) document.querySelectorAll('[data-ed="m_paste"]').forEach(b => b.disabled = true);
+  document.querySelectorAll("[data-dur], [data-ed='dot'], [data-ed='tie']").forEach(b => b.classList.remove("on"));
+  if(!sel){ $("sbSel").textContent = disp.editable ? "음표를 눌러 고르세요" : "읽기 전용"; return; }
+  const L = unitLen(score);
+  if(m){
+    const v = durVal(m[4]) * L;
+    document.querySelectorAll("[data-dur]").forEach(b => { const d = +b.dataset.dur; if(Math.abs(v - d) < 1e-9 || Math.abs(v - d * 1.5) < 1e-9) b.classList.add("on"); });
+    document.querySelector('[data-ed="dot"]').classList.toggle("on", isDotted(v));
+    document.querySelector('[data-ed="tie"]').classList.toggle("on", /^\)*-/.test(m[5]));
+    if(document.activeElement !== $("chordIn")) $("chordIn").value = (m[1].match(/"([^"^_<>@][^"]*)"/) || [])[1] || "";
+  }
+  const ms = measuresOf(score), k = measureAt(ms, sel.staff, sel.start);
+  let t = `${voices.length > 1 ? staffLabel(sel.staff) + " · " : ""}${k >= 0 ? (k + 1) + "마디 · " : ""}${isRest ? "쉼표" : "음표"}`;
+  if(k >= 0){ const q = x => Math.round(x * 4 * 100) / 100, md = ms.staffs[sel.staff][k].dur; t += ` · ${q(md)}/${q(ms.meter)}박${Math.abs(md - ms.meter) > 1e-6 ? " ⚠" : ""}`; }
+  $("sbSel").textContent = t;
+}
+function restFor(abc, meter){ return "z" + durStr(meter / unitLen(abc)); }
+function measureOp(op){
+  const ms = measuresOf(score); if(!ms) return;
+  const k = measureAt(ms, sel.staff, sel.start); if(k < 0) return;
+  const rest = restFor(score, ms.meter), edits = [];
+  const content = m => score.slice(m.start, m.barStart != null ? m.barStart : m.end + 1).trim();
+  if(op === "m_copy"){ clip = ms.staffs.map(a => a[k] ? content(a[k]) : rest); toast(`${k + 1}마디를 복사했습니다. 붙일 자리의 음표를 누르고 ‘붙이기’를 누르세요.`); updateTools(); return; }
+  if(op === "m_del" && ms.staffs.some(a => a.length <= 1)){ toast("마디가 하나뿐이라 지울 수 없습니다.", {err:true}); return; }
+  ms.staffs.forEach((arr, si) => {
+    const m = arr[k]; if(!m) return;
+    const hasBar = m.barEnd != null, endPos = hasBar ? m.barEnd : m.end;
+    const insertMeasure = txt => edits.push({pos: endPos, text: hasBar ? ` ${txt} |` : ` | ${txt}`});
+    if(op === "m_add") insertMeasure(rest);
+    if(op === "m_dup") insertMeasure(content(m));
+    if(op === "m_paste") insertMeasure(clip?.[si] ?? rest);
+    if(op === "m_clear") edits.push({pos: m.start, del: (m.barStart != null ? m.barStart : m.end) - m.start, text: " " + rest + " "});
+    if(op === "m_del"){
+      let e = endPos; while(score[e] === " ") e++; edits.push({pos: m.start, del: e - m.start, text: ""});
+      const all = ms.all[si], idx = all.indexOf(m), prev = idx > 0 ? all[idx - 1] : null;
+      const own = hasBar ? score.slice(m.barStart, m.barEnd) : "", pb = prev?.barEnd != null ? score.slice(prev.barStart, prev.barEnd) : "";
+      if(/^:/.test(own) && /^\|:$/.test(pb)) edits.push({pos: prev.barStart, del: prev.barEnd - prev.barStart, text: "|"});
+    }
+    if(op === "m_end" && hasBar) edits.push({pos: m.barStart, del: m.barEnd - m.barStart, text: "|]"});
+    if(op === "m_rep"){
+      if(hasBar){ const bt = score.slice(m.barStart, m.barEnd); edits.push({pos: m.barStart, del: m.barEnd - m.barStart, text: /^\|:/.test(bt) ? "::" : ":|"}); }
+      const all = ms.all[si], idx = all.indexOf(m), prev = idx > 0 ? all[idx - 1] : null;
+      if(prev && prev.barEnd != null && score.slice(prev.barEnd, m.start).trim() === ""){
+        const pt = score.slice(prev.barStart, prev.barEnd); edits.push({pos: prev.barStart, del: prev.barEnd - prev.barStart, text: /:\|$/.test(pt) ? "::" : "|:"});
+      } else edits.push({pos: m.start, text: "|: "});
+    }
+  });
+  if(!edits.length) return;
+  const m = ms.staffs[sel.staff][k]; let newSel = null;
+  const shiftBefore = p => edits.filter(e => e.pos < p).reduce((a, e) => a + e.text.length - (e.del || 0), 0);
+  if(["m_add","m_dup","m_paste"].includes(op)){ const endPos = m.barEnd != null ? m.barEnd : m.end; newSel = endPos + shiftBefore(endPos) + (m.barEnd != null ? 2 : 4); }
+  else if(op !== "m_del") newSel = m.start + shiftBefore(m.start) + 1;
+  const names = {m_add:"새 마디를 넣었습니다.", m_dup:"마디를 복제했습니다.", m_paste:"붙였습니다.", m_clear:"마디를 비웠습니다.", m_del:"마디를 지웠습니다.", m_rep:"도돌이표를 넣었습니다.", m_end:"끝세로줄로 바꿨습니다."};
+  commit(applyEdits(score, edits), newSel, names[op]);
+}
+function nextNote(){
+  const els = noteEls(disp.vo), p = toDisp(sel.start);
+  const i = els.findIndex(x => x.el.startChar <= p && p < x.el.endChar);
+  for(let j = i + 1; j < els.length; j++) if(els[j].staff === sel.staff){ let a = toScore(els[j].el.startChar); while(/\s/.test(score[a])) a++; return {start: a, end: toScore(els[j].el.endChar)}; }
+  return null;
+}
+function toggleDeco(pre, deco){ return pre.includes(deco) ? pre.replace(deco, "") : deco + pre; }
+function editOp(op, durArg){
+  if(!sel || !disp.editable) return;
+  if(op.startsWith("m_")){ measureOp(op); return; }
+  const abc = score, tok = abc.slice(sel.start, sel.end), m = tok.match(NOTE_RE); if(!m) return;
+  let [, pre, grace = "", core, dur, tail] = m;
+  const isRest = /^[zxZX]$/.test(core), L = unitLen(abc), cur = durVal(dur) * L;
+  const put = (t, start = sel.start) => commit(abc.slice(0, sel.start) + t + abc.slice(sel.end), start);
+  const step = n => mapPitches(core, q => pitchStr("", q.idx + n));
+  switch(op){
+    case "up": if(!isRest) put(pre + grace + step(1) + dur + tail); break;
+    case "down": if(!isRest) put(pre + grace + step(-1) + dur + tail); break;
+    case "oup": if(!isRest) put(pre + grace + mapPitches(core, q => pitchStr(q.acc, q.idx + 7)) + dur + tail); break;
+    case "odown": if(!isRest) put(pre + grace + mapPitches(core, q => pitchStr(q.acc, q.idx - 7)) + dur + tail); break;
+    case "sharp": case "flat": case "natural": if(!isRest){ const a = op === "sharp" ? "^" : op === "flat" ? "_" : "=";
+      put(pre + grace + mapPitches(core, q => pitchStr(q.acc === a ? "" : a, q.idx)) + dur + tail); } break;
+    case "dur": put(pre + grace + core + durStr((durArg * (isDotted(cur) ? 1.5 : 1)) / L) + tail); break;
+    case "dot": put(pre + grace + core + durStr((isDotted(cur) ? cur / 1.5 : cur * 1.5) / L) + tail); break;
+    case "rest": { const np = isRest ? (sel.clef === "bass" ? "D," : (sel.clef === "alto" || sel.clef === "tenor") ? "C" : "B") : "z";
+      put(pre + np + dur + (isRest ? tail : tail.replace(/^(\)*)-/, "$1"))); break; }
+    case "tie": if(!isRest) put(pre + grace + core + dur + (/^\)*-/.test(tail) ? tail.replace(/^(\)*)-/, "$1") : tail.replace(/^(\)*)/, "$1-"))); break;
+    case "add": commit(abc.slice(0, sel.end) + " " + core + dur + abc.slice(sel.end), sel.end + 1); break;
+    case "del": { let a = sel.start, b = sel.end; if(abc[b] === " ") b++; else if(abc[a-1] === " ") a--; commit(abc.slice(0, a) + abc.slice(b), null); break; }
+    case "c_up": if(!isRest){
+      const ps = [...core.matchAll(PITCH_G)].map(x => parsePitch(x[0])).filter(Boolean);
+      const top = ps.reduce((a, q) => q.idx > a.idx ? q : a, ps[0]);
+      put(pre + grace + "[" + (core.startsWith("[") ? core.slice(1, -1) : core) + pitchStr("", top.idx + 2) + "]" + dur + tail);
+    } break;
+    case "c_down": if(core.startsWith("[")){
+      const notes = [...core.slice(1, -1).matchAll(/(\^\^|\^|__|_|=)?[A-Ga-g][,']*[0-9]*\/*[0-9]*/g)].map(x => x[0]);
+      if(notes.length < 2) break; notes.pop();
+      put(pre + grace + (notes.length === 1 ? notes[0] : "[" + notes.join("") + "]") + dur + tail);
+    } break;
+    case "trip": commit(abc.slice(0, sel.start) + "(3" + abc.slice(sel.start), sel.start + 2); break;
+    case "slur": { const nx = nextNote(); if(!nx){ toast("이어 줄 다음 음이 없습니다.", {err:true}); break; }
+      let ne = nx.end; while(ne > nx.start && /\s/.test(abc[ne - 1])) ne--;
+      commit(abc.slice(0, sel.start) + "(" + abc.slice(sel.start, ne) + ")" + abc.slice(ne), sel.start + 1); break; }
+    case "chord": { const c = $("chordIn").value.trim().replace(/"/g, ""); if(!c){ toast("코드명을 먼저 입력하세요."); break; }
+      const re = /"([^"^_<>@][^"]*)"/; put((re.test(pre) ? pre.replace(re, `"${c}"`) : `"${c}"` + pre) + grace + core + dur + tail); break; }
+    case "chord_del": put(pre.replace(/"([^"^_<>@][^"]*)"\s*/g, "") + grace + core + dur + tail); break;
+    case "acc": put(toggleDeco(pre, "!>!") + grace + core + dur + tail); break;
+    case "stac": put((pre.includes(".") ? pre.replace(".", "") : "." + pre) + grace + core + dur + tail); break;
+    case "fermata": put(toggleDeco(pre, "!fermata!") + grace + core + dur + tail); break;
+    case "dyn": { const order = ["!p!", "!mp!", "!mf!", "!f!"], curD = order.find(d => pre.includes(d));
+      const np = curD ? pre.replace(curD, "") : pre, nx = curD ? order[order.indexOf(curD) + 1] : order[0];
+      put((nx || "") + np + grace + core + dur + tail); break; }
+  }
+}
+document.querySelectorAll("[data-ed]").forEach(b => b.onclick = () => editOp(b.dataset.ed));
+document.querySelectorAll("[data-dur]").forEach(b => b.onclick = () => editOp("dur", +b.dataset.dur));
+$("chordIn").addEventListener("keydown", e => { if(e.key === "Enter"){ e.preventDefault(); editOp("chord"); } });
+
+// ================= partial-range clef =================
+let pick = null;
+// Mid-piece clef changes for one staff are kept as one marker at each change, never stacked:
+// work out the clef of every measure, change the chosen measures, then rewrite that staff's markers.
+const CLEF_ONLY = /\[K:\s*clef=([a-z]+)[^\]]*\]\s?/g;
+function voiceLineRanges(abc, vid){
+  // [start, end] of every music line of one voice (or of all music lines for a single-voice score)
+  const lines = abc.split("\n"), kIdx = lines.findIndex(l => /^K:/.test(l)), vs = voicesOf(abc), out = [];
+  let cur = vs[0].id, pos = 0;
+  lines.forEach((l, i) => {
+    const st = pos; pos += l.length + 1;
+    if(i <= kIdx) return;
+    let m;
+    if((m = l.match(/^V:\s*([^\s\]]+)/))){ cur = m[1]; return; }
+    if(/^[A-Za-z]:/.test(l) || /^%/.test(l) || !l.trim()) return;
+    if((m = l.match(/^\s*\[V:\s*([^\]\s]+)/))) cur = m[1];
+    if(vid === "_" || cur === vid) out.push([st, st + l.length]);
+  });
+  return out;
+}
+function setRangeClef(abc, staff, k1, k2, clef){
+  const vs = voicesOf(abc), v = vs.length > 1 ? vs[staff] : vs[0]; if(!v) return abc;
+  const base = v.clef || "treble";
+  const defLine = v.id === "_" ? (abc.match(/^K:[^\n]*/m) || [""])[0] : (abc.match(new RegExp("^V:\\s*" + v.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b[^\\n]*", "m")) || [""])[0];
+  const oct = (defLine.match(/octave=(-?\d+)/) || [])[1];
+  const ranges = voiceLineRanges(abc, v.id);
+  const inVoice = p0 => ranges.some(([a, b]) => p0 >= a && p0 < b);
+  const tokens = []; let m; CLEF_ONLY.lastIndex = 0;
+  while((m = CLEF_ONLY.exec(abc))){ if(inVoice(m.index) && !/\[K:\s*clef=[a-z]+[^\]]*\b[A-G][#b]?\b/.test(m[0])) tokens.push({pos: m.index, len: m[0].length, clef: m[1]}); }
+  const ms = measuresOf(abc); if(!ms) return abc;
+  const arr = ms.staffs[staff] || [];
+  const firstNote = (t, mm) => { let a = mm.start; for(;;){ while(/\s/.test(t[a])) a++; const mt = t.slice(a, a + 80).match(/^\[[A-Za-z]:[^\]]*\]/); if(mt) a += mt[0].length; else break; } return a; };
+  // clef in effect at the start of each measure
+  const at = []; let cur = base, ti = 0;
+  arr.forEach((mm, k) => { const fn = firstNote(abc, mm); while(ti < tokens.length && tokens[ti].pos < fn){ cur = tokens[ti].clef; ti++; } at[k] = cur; });
+  const want = at.slice(); for(let k = k1; k <= k2 && k < want.length; k++) want[k] = clef === "base" ? base : clef;
+  // remove this staff's clef markers, then put one back wherever the clef changes
+  let clean = abc; [...tokens].reverse().forEach(t => { clean = clean.slice(0, t.pos) + clean.slice(t.pos + t.len); });
+  const ms2 = measuresOf(clean); if(!ms2) return abc;
+  const arr2 = ms2.staffs[staff] || [], edits = [];
+  let prev = base;
+  arr2.forEach((mm, k) => { const w = want[k] || prev; if(w !== prev){ edits.push({pos: firstNote(clean, mm), text: `[K:clef=${w}${oct ? " octave=" + oct : ""}] `}); prev = w; } });
+  return applyEdits(clean, edits);
+}
+function shiftOctaveText(t, n){
+  return t.replace(/("[^"]*"|![^!]*!|\+[^+]*\+|\[[A-Za-z]:[^\]]*\])|((?:\^\^|\^|__|_|=)?)([A-Ga-g])([,']*)/g,
+    (m0, skip, acc, L, oct) => { if(skip) return skip; const q = parsePitch(acc + L + oct); return q ? pitchStr(acc, q.idx + 7 * n) : m0; });
+}
+function startOctPick(dir){
+  const was = pick && pick.mode === "oct" && pick.dir === dir;
+  if(pick) endPick();
+  if(was){ toast("구간 고르기를 취소했습니다."); return; }
+  if(part || viewMode !== "doc" || active < 0){ if(part || viewMode !== "doc"){ toast("‘전체 악보’ 문서 보기에서 골라 주세요.", {err:true}); return; } }
+  pick = {mode: "oct", dir};
+  $(dir > 0 ? "octUpLbl" : "octDownLbl").textContent = "고르기 취소";
+  document.querySelector(`[data-act="${dir > 0 ? "octup" : "octdown"}"]`).classList.add("on");
+  pickStatus(`한 옥타브 ${dir > 0 ? "올릴" : "내릴"} 구간 · 시작 마디를 누르세요`);
+}
+function onPickClick(el){
+  if(!disp.editable){ toast("‘전체 악보’ 보기에서 골라 주세요."); return; }
+  if(typeof el.startChar !== "number") return;
+  const hit = findEl(disp.vo, el.startChar); if(!hit) return;
+  let pos = toScore(el.startChar); while(/\s/.test(score[pos])) pos++;
+  const ms = measuresOf(score), k = measureAt(ms, hit.staff, pos); if(k < 0) return;
+  if(!pick.start){
+    pick.start = {staff: hit.staff, k};
+    (el.abselem?.elemset || []).forEach(n => n.classList?.add("abcjs-picked"));
+    pickStatus(`${staffLabel(hit.staff)} ${k+1}마디부터 · 끝 마디를 누르세요`);
+    return;
+  }
+  if(hit.staff !== pick.start.staff && !(pick.mode === "oct" && $("octScope").value === "all")){ toast("시작과 같은 보표에서 골라 주세요.", {err:true}); return; }
+  const k1 = Math.min(pick.start.k, k), k2 = Math.max(pick.start.k, k), clef = pick.clef, staff = pick.start.staff, mode = pick.mode, dir = pick.dir;
+  endPick();
+  if(mode === "oct"){
+    const staves = $("octScope").value === "all" ? ms.staffs.map((_, i) => i) : [staff], edits = [];
+    staves.forEach(si => { for(let kk = k1; kk <= k2; kk++){ const m = ms.staffs[si]?.[kk]; if(!m) continue;
+      const end = m.barStart != null ? m.barStart : m.end + 1, seg = score.slice(m.start, end), out = shiftOctaveText(seg, dir);
+      if(out !== seg) edits.push({pos: m.start, del: end - m.start, text: out}); } });
+    if(!edits.length){ toast("그 구간에는 옮길 음표가 없습니다."); return; }
+    const who = staves.length > 1 ? "모든 보표" : staffLabel(staff);
+    commit(applyEdits(score, edits), null, `${who} ${k1+1}${k2 > k1 ? "–" + (k2+1) : ""}마디를 한 옥타브 ${dir > 0 ? "올렸" : "내렸"}습니다.`);
+    return;
+  }
+  const out = setRangeClef(score, staff, k1, k2, clef);
+  if(out === score){ toast("이미 그 음자리표입니다."); return; }
+  commit(out, null, `${k1+1}${k2 > k1 ? "–" + (k2+1) : ""}마디를 ${clef === "base" ? "원래 음자리표" : CLEF_KO[clef]}로 바꿨습니다.`);
+}
+function pickStatus(msg){ const b = $("pickbar"); b.hidden = !msg; document.body.classList.toggle("picking", !!msg); $("pickMsg").textContent = msg || ""; }
+$("pickCancel").onclick = () => { endPick(); toast("구간 고르기를 취소했습니다."); };
+function endPick(){ pick = null; pickStatus(""); $("pickLbl").textContent = "구간 고르기"; document.querySelector('[data-act="pick"]').classList.remove("on");
+  $("octUpLbl").textContent = "구간 옥타브 위"; $("octDownLbl").textContent = "구간 옥타브 아래";
+  document.querySelectorAll('[data-act="octup"],[data-act="octdown"]').forEach(b => b.classList.remove("on")); document.querySelectorAll(".abcjs-picked").forEach(e => e.classList.remove("abcjs-picked")); }
+
+// ================= dialogs =================
+function openDlg(id){ $(id).hidden = false; }
+function closeDlg(id){ $(id).hidden = true; }
+document.querySelectorAll(".sheet").forEach(sh => sh.addEventListener("click", e => { if(e.target === sh || e.target.closest("[data-close]")) sh.hidden = true; }));
+document.addEventListener("keydown", e => {
+  if(e.key === "Escape") document.querySelectorAll(".sheet:not([hidden])").forEach(s => s.hidden = true);
+  if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) return;
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z"){ e.preventDefault(); undoRedo(!e.shiftKey); return; }
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y"){ e.preventDefault(); undoRedo(false); return; }
+  if(!sel || e.ctrlKey || e.metaKey || e.altKey) return;
+  if(e.key === "ArrowLeft" || e.key === "ArrowRight"){ e.preventDefault(); moveSel(e.key === "ArrowRight" ? 1 : -1); return; }
+  if(e.key === "Escape"){ sel = null; markSel(); updateTools(); return; }
+  const map = {ArrowUp:"up", ArrowDown:"down", Delete:"del", Backspace:"del", "#":"sharp", ".":"dot", r:"rest"};
+  if(["1","2","4","8"].includes(e.key)){ e.preventDefault(); editOp("dur", 1 / +e.key); return; }
+  const k = map[e.key]; if(!k) return; e.preventDefault(); editOp(k);
+});
+
+let tgtPc = 0, dir = "near";
+function stepsFor(from, to){ let s = ((to - from) % 12 + 12) % 12; if(dir === "near" && s > 6) s -= 12; if(dir === "down" && s > 0) s -= 12; return s; }
+function buildKeys(){
+  const k = parseKey(score), box = $("keys"); box.textContent = "";
+  for(let pc = 0; pc < 12; pc++){
+    const b = document.createElement("button"); b.className = "key" + (pc === k.pc ? " cur" : ""); b.setAttribute("aria-pressed", pc === tgtPc);
+    const n = keyName(pc, k.minor), big = document.createElement("b"), sm = document.createElement("small");
+    big.textContent = n; sm.textContent = koName(n, k.minor) + (pc === k.pc ? " · 지금" : ""); b.append(big, sm);
+    b.onclick = () => { tgtPc = pc; buildKeys(); }; box.append(b);
+  }
+  $("curKeyLbl").textContent = keyLabel(k.pc, k.minor); $("tgtKeyLbl").textContent = keyLabel(tgtPc, k.minor);
+  const s = stepsFor(k.pc, tgtPc); $("stepLbl").textContent = s === 0 ? "(그대로)" : `(반음 ${Math.abs(s)}개 ${s > 0 ? "위로" : "아래로"})`;
+}
+document.querySelectorAll("[data-dir]").forEach(b => b.onclick = () => { dir = b.dataset.dir; document.querySelectorAll("[data-dir]").forEach(x => x.setAttribute("aria-pressed", x === b)); buildKeys(); });
+function transposeBy(s, label){
+  if(!s) return;
+  const h = $("hiddenRender"); h.textContent = "";
+  try{ const out = ABCJS.strTranspose(score, ABCJS.renderAbc(h, score), s); h.textContent = ""; commit(out, null, label); }
+  catch(e){ h.textContent = ""; toast("조를 바꾸지 못했습니다.", {err:true}); }
+}
+$("keyApply").onclick = () => { const k = parseKey(score), s = stepsFor(k.pc, tgtPc); closeDlg("dlgKey"); transposeBy(s, `${keyLabel(tgtPc, k.minor)}로 바꿨습니다.`); };
+
+function buildClefDlg(){
+  const box = $("clefList"); box.textContent = "";
+  voices.forEach((v, i) => {
+    const row = document.createElement("div"); row.className = "clefrow"; row.dataset.vid = v.id;
+    const nm = document.createElement("div"); nm.className = "nm"; nm.textContent = voices.length > 1 ? (v.name || `${i+1}번째 보표`) : "악보";
+    const sm = document.createElement("small"); sm.textContent = `지금 ${CLEF_KO[v.clef] || "높은음자리표"}`; nm.append(sm);
+    const mk = (label, opts) => { const l = document.createElement("label"); l.className = "fld"; l.append(document.createTextNode(label)); const s = document.createElement("select"); opts.forEach(([val, t]) => { const o = document.createElement("option"); o.value = val; o.textContent = t; s.append(o); }); l.append(s); return [l, s]; };
+    const [l1, s1] = mk("음자리표", [["keep","그대로"],["treble","높은음"],["bass","낮은음"],["alto","알토(가온음)"],["tenor","테너"]]);
+    const [l2, s2] = mk("옥타브", [["0","그대로"],["1","한 옥타브 위로"],["-1","한 옥타브 아래로"]]);
+    s1.onchange = () => { const c = s1.value; const d = c === "keep" || c === v.clef ? 0 : CLEF_CENTER[c] - CLEF_CENTER[v.clef]; s2.value = d >= 2 ? "1" : d <= -2 ? "-1" : "0"; };
+    row.append(nm, l1, l2); box.append(row);
+  });
+}
+$("clefApply").onclick = () => {
+  const set = {};
+  document.querySelectorAll("#clefList .clefrow").forEach(r => { const [s1, s2] = r.querySelectorAll("select"); set[r.dataset.vid] = {clef: s1.value, oct: +s2.value}; });
+  closeDlg("dlgClef"); commit(applyClefsTo(score, set), null, "음자리표를 바꿨습니다.");
+};
+function fillInfo(){
+  $("inTitle").value = headerLine(score, "T"); $("inComposer").value = headerLine(score, "C");
+  const q = headerLine(score, "Q").match(/=\s*(\d+)/); $("inTempo").value = q ? q[1] : "";
+  $("inMeter").value = headerLine(score, "M");
+}
+$("inApply").onclick = () => {
+  let s = score;
+  s = setHeader(s, "T", $("inTitle").value.trim()); s = setHeader(s, "C", $("inComposer").value.trim());
+  const t = parseInt($("inTempo").value, 10), qOld = headerLine(s, "Q"), unit = (qOld.match(/^\s*(\d+\/\d+)\s*=/) || [, "1/4"])[1];
+  s = setHeader(s, "Q", t > 0 ? `${unit}=${t}` : "");
+  const m = $("inMeter").value.trim(); if(/^(\d+\/\d+|C\|?)$/.test(m)) s = setHeader(s, "M", m);
+  closeDlg("dlgInfo"); commit(s, null, "악보 정보를 바꿨습니다.");
+};
+$("pcApply").onclick = () => {
+  pageCfg = {perLine: $("pcPerLine").value, perPage: $("pcPerPage").value, scale: $("pcScale").value, gap: $("pcGap").value};
+  savePageCfg(); closeDlg("dlgPage"); render(); toast("쪽 모양을 바꿨습니다.");
+};
+$("textApply").onclick = () => { const t = $("abcEdit").value.trim(); if(!t) return; closeDlg("dlgText"); commit(t, null, "텍스트로 고친 내용을 적용했습니다."); };
+function newScoreAbc(){
+  const title = $("nsTitle").value.trim() || "새 악보", type = $("nsType").value, key = $("nsKey").value, meter = $("nsMeter").value;
+  const tempo = Math.max(30, Math.min(240, parseInt($("nsTempo").value, 10) || 90));
+  const bars = Math.max(1, Math.min(200, parseInt($("nsBars").value, 10) || 8));
+  const [n, d] = meter.split("/").map(Number), L = d === 8 ? "1/8" : "1/4", unit = d === 8 ? 1/8 : 1/4;
+  const rest = "z" + durStr((n / d) / unit);
+  const defs = {treble: [], bass: [],
+    piano: [["RH","treble","오른손"],["LH","bass","왼손"]],
+    vpiano: [["V","treble","노래"],["RH","treble","오른손"],["LH","bass","왼손"]],
+    satb: [["S","treble","소프라노"],["A","treble","알토"],["T","treble-8","테너"],["B","bass","베이스"]]}[type];
+  const head = ["X:1", `T:${title}`, `M:${meter}`, `L:${L}`, `Q:1/4=${tempo}`], lines = [];
+  if(defs.length){
+    head.push(type === "satb" ? "%%score [S A T B]" : type === "piano" ? "%%score {RH LH}" : "%%score V {RH LH}");
+    head.push(`K:${key}`); defs.forEach(([id, clef, name]) => head.push(`V:${id} clef=${clef} name="${name}"`));
+  } else head.push(`K:${key}${type === "bass" ? " clef=bass" : ""}`);
+  for(let b = 0; b < bars; b += 4){
+    const cnt = Math.min(4, bars - b);
+    const music = Array.from({length: cnt}, (_, i) => rest + (b + i === bars - 1 ? " |]" : " |")).join(" ");
+    if(defs.length) defs.forEach(([id]) => lines.push(`[V:${id}] ${music}`)); else lines.push(music);
+  }
+  return head.concat(lines).join("\n");
+}
+$("nsBtn").onclick = () => { closeDlg("dlgNew"); if(active !== 0) switchDoc(0, true); docs = [docs[0]]; docStacks = [docStacks[0]]; part = ""; viewMode = "doc"; restored = true; commit(newScoreAbc(), null, "새 악보를 만들었습니다. 쉼표를 눌러 음표를 넣으세요."); };
+
+// ================= ribbon =================
+function showTab(t){
+  document.querySelectorAll(".menubar [data-tab]").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === t));
+  document.querySelectorAll(".rpane").forEach(p => p.hidden = p.dataset.pane !== t);
+}
+document.querySelectorAll(".menubar [data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+$("ribbon").addEventListener("wheel", e => { const r = $("ribbon"); if(r.scrollWidth > r.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)){ r.scrollLeft += e.deltaY; e.preventDefault(); } }, {passive: false});
+function setZoom(z){ zoom = Math.max(0.5, Math.min(2.5, z)); try{ localStorage.setItem("zoom", zoom); }catch(e){} render(); }
+const ACTIONS = {
+  new: () => openDlg("dlgNew"), open: () => openDlg("dlgOpen"), read: () => openDlg("dlgOpen"),
+  pdf: () => exportPdf(), png: () => exportPng(), txt: () => exportTxt(),
+  backup: () => exportBackup(), restore: () => { $("backupFile").value = ""; $("backupFile").click(); },
+  apikey: () => openKeyDlg(),
+  info: () => { fillInfo(); openDlg("dlgInfo"); },
+  split: () => { const made = makeParts(false); if(made) toast(`파트별 악보를 만들었습니다: ${made}. 위쪽 탭에서 바꿔 볼 수 있습니다.`, {ms: 6000}); },
+  undo: () => undoRedo(true), redo: () => undoRedo(false),
+  text: () => { $("abcEdit").value = score; openDlg("dlgText"); },
+  rhythm: () => openRhythm(),
+  tidy: () => { const cl = cleanupAbc(score); if(cl === score) toast("정리할 곳이 없습니다."); else commit(cl, null, "크레센도 위치와 음자리표를 정리했습니다."); },
+  transpose: () => { tgtPc = parseKey(score).pc; buildKeys(); openDlg("dlgKey"); },
+  semiup: () => transposeBy(1, "반음 올렸습니다."), semidown: () => transposeBy(-1, "반음 내렸습니다."),
+  clefs: () => { buildClefDlg(); openDlg("dlgClef"); },
+  octup: () => startOctPick(1), octdown: () => startOctPick(-1),
+  pick: () => { if(pick){ endPick(); toast("구간 고르기를 취소했습니다."); return; }
+    if(part || viewMode !== "doc"){ toast("‘전체 악보’ 문서 보기에서 골라 주세요.", {err:true}); return; }
+    pick = {mode: "clef", clef: $("rangeClef").value}; $("pickLbl").textContent = "고르기 취소"; document.querySelector('[data-act="pick"]').classList.add("on");
+    pickStatus("음자리표 바꿀 구간 · 시작 마디를 누르세요"); },
+  layout_orig: () => { layout = "orig"; try{ localStorage.setItem("layout", layout); }catch(e){} render(); },
+  condense: () => { condenseOn = !condenseOn; try{ localStorage.setItem("condense", condenseOn ? "1" : "0"); }catch(e){} render(); toast(condenseOn ? "두 마디 이상 이어지는 쉼표를 한 마디로 묶어 숫자로 표시합니다." : "쉼표를 마디마다 따로 표시합니다."); },
+  pagesetup: () => { $("pcPerLine").value = pageCfg.perLine; $("pcPerPage").value = pageCfg.perPage; $("pcScale").value = pageCfg.scale; $("pcGap").value = pageCfg.gap; openDlg("dlgPage"); },
+  preview: () => { previewOn = !previewOn; sel = null; render(); },
+  layout_fit: () => { layout = "fit"; try{ localStorage.setItem("layout", layout); }catch(e){} render(); },
+  recog: () => { viewMode = viewMode === "recog" ? "doc" : "recog"; sel = null; render(); },
+  zoomin: () => setZoom(zoom * 1.15), zoomout: () => setZoom(zoom / 1.15), zoomfit: () => setZoom(1),
+  play: () => { if(isPlaying) stopPlay(); else startPlay(0); }, playsel: () => playFromSel(), stop: () => stopPlay()
+};
+document.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", () => ACTIONS[b.dataset.act]?.()));
+function buildPartSel(){
+  const s = $("partSel"); s.textContent = "";
+  const all = document.createElement("option"); all.value = ""; all.textContent = "전체 악보"; s.append(all);
+  if(voices.length > 1) voices.forEach((v, i) => { const o = document.createElement("option"); o.value = v.id; o.textContent = `파트보: ${v.name || (i+1) + "번째 보표"}`; s.append(o); });
+  if(!voices.some(v => v.id === part)) part = "";
+  s.value = part; $("instWrap").hidden = !part;
+}
+$("partSel").onchange = () => { part = $("partSel").value; $("instWrap").hidden = !part; sel = null; endPick(); render(); };
+$("instSel").onchange = () => render();
+
+// ================= rhythm check =================
+function measureCheck(abc){
+  const h = $("hiddenRender"); h.textContent = "";
+  let vo; try{ vo = ABCJS.renderAbc(h, abc)[0]; }catch(e){ return []; } finally { h.textContent = ""; }
+  const mf = vo.getMeterFraction(), meter = (mf && mf.num && mf.den) ? mf.num / mf.den : 1;
+  const meterChanges = /^\s*(\[M:|M:)/m.test(abc.split(/^K:.*$/m).slice(1).join(""));
+  const sums = {}, mult = {};
+  (vo.lines || []).forEach(line => (line.staff || []).forEach((st, si) => {
+    const v = (st.voices || [])[0]; if(!v) return; const arr = sums[si] || (sums[si] = [0]);
+    v.forEach(el => {
+      if(el.el_type === "bar"){ arr.push(0); return; }
+      if(el.el_type !== "note" || !el.duration) return;
+      if(el.startTriplet) mult[si] = el.tripletMultiplier || 1;
+      arr[arr.length - 1] += el.duration * (mult[si] || 1);
+      if(el.endTriplet) mult[si] = 0;
+    });
+  }));
+  const staves = Object.keys(sums).map(k => sums[k].filter(x => x > 1e-9)); if(!staves.length) return [];
+  const n = Math.max(...staves.map(a => a.length)), probs = [], beats = x => Math.round(x * 4 * 100) / 100;
+  for(let i = 0; i < n; i++){
+    const vals = staves.map(a => a[i]);
+    const differ = staves.length > 1 && vals.some(v => v == null || Math.abs(v - vals[0]) > 1e-6);
+    const off = !meterChanges && i > 0 && i < n - 1 && vals.some(v => v != null && Math.abs(v - meter) > 1e-6);
+    if(differ || off) probs.push({m: i + 1, beats: vals.map(v => v == null ? 0 : beats(v)), meter: beats(meter)});
+  }
+  return probs;
+}
+let probs = [];
+function updateRhythm(){ probs = isExample ? [] : measureCheck(score); const w = $("sbWarn"); w.hidden = !probs.length; w.textContent = `⚠ 박자 확인 ${probs.length}곳`; }
+$("sbWarn").onclick = () => openRhythm();
+function openRhythm(){
+  probs = measureCheck(score);
+  const list = $("rhythmList"); list.textContent = "";
+  $("rhythmMsg").textContent = probs.length ? `박자가 맞지 않는 마디가 ${probs.length}곳 있습니다. 위아래 보표의 박자 합이 다르거나 박자표(${probs[0].meter}박)와 맞지 않으면 재생할 때 어긋나게 들립니다. 마디를 눌러 고치거나 Claude에게 맡기세요.` : "모든 마디의 박자가 맞습니다.";
+  probs.slice(0, 60).forEach(p => { const li = document.createElement("li"); li.textContent = `${p.m}마디: ` + p.beats.map((b, i) => `${voices.length > 1 ? staffLabel(i) : "박자"} ${b}박`).join(", "); list.append(li); });
+  $("rhythmFix").hidden = !probs.length || !sample;
+  openDlg("dlgRhythm");
+}
+const FIX_PROMPT = (abc, pr, nImg, meterTxt) => `This is an ABC transcription of ${nImg ? "the attached page(s) of sheet music (in order)" : "a piece of sheet music"}. In these measures the note and rest durations do not add up to the time signature${meterTxt ? " (" + meterTxt + ")" : ""}, or the staves (voices) do not have the same total length, so the parts drift apart on playback:
+${pr.slice(0, 40).map(x => `- measure ${x.m}: ${x.beats.map((b, k) => `staff ${k+1} = ${b} quarter beats`).join(", ")}`).join("\n")}
+(Measures are counted from the start of the text, counting every barline. A pickup at the very start and the final measure may be partial if printed that way.)
+
+${nImg ? "Look at the image(s) again and correct" : "Correct"} ONLY what is wrong: missing or extra notes/rests, wrong lengths, missing dots, missing triplet marks (3abc), wrong L: unit. Keep the voices aligned measure by measure. Keep everything else exactly as it is, including headers, voices, chord symbols, lyrics and line breaks.
+
+\`\`\`abc
+${abc}
+\`\`\`
+
+Reply with the full corrected ABC only, inside one \`\`\`abc code fence.`;
+async function fixText(abc, signal, images){
+  const pr = measureCheck(abc); if(!pr.length) return abc;
+  const {text} = await sample(FIX_PROMPT(abc, pr, images?.length || 0, headerFields(abc).M || ""), {images, modelTier: "complex", signal, cache: false});
+  const fixed = extractAbc(text);
+  return measureCheck(fixed).length <= pr.length ? fixed : abc;
+}
+$("rhythmFix").onclick = async () => {
+  const btn = $("rhythmFix"); btn.disabled = true; const old = btn.textContent; btn.textContent = "고치는 중…";
+  ctl = new AbortController();
+  try{
+    const lim = await sample.limits().catch(() => null);
+    const imgs = lim?.images ? await Promise.all(uploads.filter(u => u.canvas).slice(0, lim.images.maxCount).map(u => canvasToBlob(u.canvas))) : [];
+    const fixed = await fixText(score, ctl.signal, imgs.length ? imgs : undefined);
+    closeDlg("dlgRhythm");
+    if(fixed !== score) commit(fixed, null, measureCheck(fixed).length ? "일부를 고쳤습니다. 남은 곳은 직접 고쳐 주세요." : "박자를 고쳤습니다.");
+    else toast("고칠 수 있는 곳을 찾지 못했습니다. 직접 고쳐 주세요.");
+  }catch(e){ toast(ERR[e?.code] || "고치는 중 문제가 생겼습니다.", {err:true}); }
+  finally{ btn.disabled = false; btn.textContent = old; }
+};
+
+// ================= reading photos =================
+let pdfReady = null;
+function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement("script"); s.src=src; s.onload=res; s.onerror=()=>rej(new Error("load")); document.head.append(s); }); }
+function ensurePdf(){
+  if(!pdfReady){ const base = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+    pdfReady = loadScript(base+"pdf.min.js").then(()=>loadScript(base+"pdf.worker.min.js")).then(()=>{ window.pdfjsLib.GlobalWorkerOptions.workerSrc = base+"pdf.worker.min.js"; return window.pdfjsLib; }).catch(e => { pdfReady = null; throw e; }); }
+  return pdfReady;
+}
+function canvasToBlob(c, type="image/jpeg", q=0.92){ return new Promise(r=>c.toBlob(r,type,q)); }
+function srcToCanvas(src, max = 3000){
+  return new Promise((res, rej) => { const i = new Image(); i.onload = () => {
+    const sc = Math.min(1, max / Math.max(i.naturalWidth, i.naturalHeight));
+    const c = document.createElement("canvas"); c.width = Math.round(i.naturalWidth * sc); c.height = Math.round(i.naturalHeight * sc);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(i, 0, 0, c.width, c.height); res(c);
+  }; i.onerror = rej; i.src = src; });
+}
+async function imageFileToCanvas(file){ const url = URL.createObjectURL(file); try{ return await srcToCanvas(url); } finally { URL.revokeObjectURL(url); } }
+async function pdfToCanvases(file){
+  const lib = await ensurePdf(), doc = await lib.getDocument({data: await file.arrayBuffer()}).promise, out = [];
+  for(let n = 1; n <= Math.min(doc.numPages, 20); n++){
+    const page = await doc.getPage(n), vp1 = page.getViewport({scale:1});
+    const vp = page.getViewport({scale: Math.min(3, 2600/Math.max(vp1.width, vp1.height))});
+    const c = document.createElement("canvas"); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    await page.render({canvasContext:g, viewport:vp}).promise; out.push(c);
+  }
+  return out;
+}
+function setReadStatus(t, err){ const s = $("readStatus"); s.textContent = t; s.style.color = err ? "var(--warn)" : ""; }
+function setReadLabel(){
+  const done = uploads.filter(u => u.abc).length;
+  $("readBtn").textContent = !done ? "악보 읽기" : done < uploads.length ? `이어서 읽기 (${uploads.length - done}쪽)` : "처음부터 다시 읽기";
+  $("readLbl").textContent = done && done < uploads.length ? "이어서 읽기" : "악보 읽기";
+  $("readBtn").disabled = !uploads.length;
+}
+function drawThumbs(){
+  const box = $("thumbs"); box.textContent = "";
+  uploads.forEach((u, i) => {
+    const d = document.createElement("div"); d.className = "thumb"; let im;
+    if(u.canvas){ im = document.createElement("img"); im.alt = `${i+1}쪽`; im.src = u.canvas.toDataURL("image/jpeg", 0.5); }
+    else { im = document.createElement("div"); im.className = "noimg"; im.textContent = u.abc ? "저장된 결과" : "사진 없음"; }
+    const st = document.createElement("div"); st.className = u.abc ? "st ok" : "st"; st.textContent = `${i+1}쪽 · ${u.abc ? "완료" : "대기"}`;
+    d.append(im, st); box.append(d); u.el = st;
+  });
+}
+async function addFiles(files){
+  uploads = []; setReadStatus("파일을 여는 중…");
+  for(const f of files){
+    try{ const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+      const cs = isPdf ? await pdfToCanvases(f) : [await imageFileToCanvas(f)];
+      cs.forEach((c, i) => uploads.push({name: isPdf ? `${f.name} ${i+1}쪽` : f.name, canvas: c, abc: null}));
+    }catch(e){ setReadStatus(`${f.name}을(를) 열지 못했습니다. JPG, PNG, PDF인지 확인해 주세요.`, true); return; }
+  }
+  drawThumbs(); setReadLabel(); setReadStatus(`${uploads.length}쪽 준비됨. ‘악보 읽기’를 누르세요.`);
+  restored = true; saveImages(); saveState();
+}
+const drop = $("drop"), fileIn = $("file");
+drop.addEventListener("keydown", e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); fileIn.click(); } });
+fileIn.onchange = () => { addFiles([...fileIn.files]); fileIn.value = ""; };
+["dragenter","dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave","drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => { if(e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
+function headerOf(abc){
+  const lines = abc.split("\n"), kIdx = lines.findIndex(l => /^K:/.test(l));
+  const head = kIdx >= 0 ? lines.slice(0, kIdx + 1) : [];
+  lines.slice(kIdx + 1).forEach(l => { if(/^V:/.test(l) || /^%%score/.test(l)) head.push(l); });
+  return head.join("\n");
+}
+const CONT = (prevHead, prevTail) => `
+This page CONTINUES the same piece from the previous page. The previous page was transcribed with this ABC header:
+${prevHead}
+The previous page ended with:
+${prevTail}
+- Use exactly the same voice ids (V:), in the same order and with the same staves, and the same L: unit.
+- Write X:1, then M:, L:, Q: and K: only as they apply at the top of this page (repeat the previous values if unchanged).
+- Keep repeat signs exactly as printed, including an end-repeat (:|) whose start is on an earlier page.`;
+const PROMPT = (n, cont) => `You are an expert music engraver doing optical music recognition.
+The attached images show ONE page of printed or handwritten sheet music. ${n>1 ? "The first image is the whole page; the following images are the same page cut into overlapping horizontal strips, top to bottom, at higher resolution. Use the strips to read details and the whole page for context. Do not duplicate measures that appear in two overlapping strips." : ""}
+
+Transcribe the page EXACTLY into ABC notation (ABC 2.1), so it can be re-engraved and transposed:
+- Header: X:1, T: (title if printed, else omit), C: (composer if printed), M:, L:, Q: (if printed), K: with the ORIGINAL key signature (e.g. K:Bb, K:F#m, K:Eb). Add clef=bass etc. when needed.
+- Keep every note, rest, accidental, tie, slur, dot, triplet, repeat sign, ending (|1 |2), and barline in order. Keep pitches and octaves exact.
+- Several staves played together (piano grand staff, SATB, melody + accompaniment): use %%score and V: voices, one V: per staff with name="...", and write music line by line (V:1 line, then V:2 line for the same measures).
+- Chord symbols printed above the staff go in double quotes before the note, e.g. "Am7"A2.
+- Lyrics under notes go in w: lines right after the music line they belong to, syllables separated by spaces and hyphens. Keep the original language (e.g. Korean).
+- Start a new ABC music line where the printed system breaks.
+- Check every measure: note and rest durations must add up exactly to the time signature (pickup measures excepted). Fix the transcription if they do not.
+- Beam notes as printed: write notes inside one beam group with no space between them (e.g. A/B/c/d/), and put a space between beam groups.
+- Do not put line-break or layout directives (%%staffwidth, %%scale etc.) in the output.
+- If something is unreadable, make the most musically plausible guess. Never add commentary inside the music.
+${cont || ""}
+
+Reply with ONLY the ABC text inside one \`\`\`abc code fence. No explanation.`;
+async function stripsFor(canvas, maxCount){
+  const whole = await canvasToBlob(canvas);
+  if(maxCount < 3 || canvas.height < canvas.width * 0.9) return [whole];
+  const nStrips = Math.min(maxCount-1, canvas.height > canvas.width*1.6 ? 3 : 2);
+  const h = canvas.height/nStrips, ov = canvas.height*0.05, blobs = [whole];
+  for(let k = 0; k < nStrips; k++){
+    const y0 = Math.max(0, k*h-ov), y1 = Math.min(canvas.height, (k+1)*h+ov);
+    const c = document.createElement("canvas"); c.width = canvas.width; c.height = Math.round(y1-y0);
+    c.getContext("2d").drawImage(canvas, 0, y0, canvas.width, y1-y0, 0, 0, c.width, c.height);
+    blobs.push(await canvasToBlob(c));
+  }
+  return blobs;
+}
+const ERR = {
+  not_granted:"Claude 사용이 허용되지 않았습니다.", sampling_disabled:"이 계정에서는 Claude를 쓸 수 없습니다.",
+  images_unavailable:"이 화면에서는 이미지를 Claude에게 보낼 수 없습니다. claude.ai에서 열어 주세요.",
+  image_rejected:"이 이미지는 보낼 수 없습니다. 다른 파일로 시도해 주세요.", rate_limited:"요청이 너무 많습니다. 잠시 뒤 다시 눌러 주세요.",
+  session_expired:"다시 로그인해야 합니다.", refused:"이 페이지는 읽을 수 없었습니다.", cancelled:"중지했습니다.",
+  no_key:"악보를 읽으려면 Claude API 키가 필요합니다. 파일 → Claude 키에서 넣어 주세요.", bad_key:"API 키가 맞지 않습니다. 파일 → Claude 키에서 확인해 주세요.",
+  no_credit:"Anthropic 계정의 크레딧이 부족합니다. console.anthropic.com에서 충전해 주세요.", network:"인터넷 연결을 확인하고 다시 눌러 주세요.", api_error:"Claude 서버에서 문제가 생겼습니다. 잠시 뒤 다시 눌러 주세요."
+};
+let wakeLock = null, reading = false;
+async function keepAwake(on){ try{ if(on) wakeLock = await navigator.wakeLock?.request("screen"); else { await wakeLock?.release(); wakeLock = null; } }catch(e){} }
+document.addEventListener("visibilitychange", () => { if(reading && document.visibilityState === "visible") keepAwake(true); });
+$("readBtn").onclick = async () => {
+  if(!sample){ setReadStatus("악보 인식은 Claude 안에서 열었을 때만 됩니다.", true); return; }
+  const lim = await sample.limits().catch(() => null);
+  if(!lim?.images){ setReadStatus(ERR.images_unavailable, true); return; }
+  if(uploads.length && uploads.every(u => u.abc)){ uploads.forEach(u => u.abc = null); drawThumbs(); }
+  $("readBtn").disabled = true; $("stopBtn").hidden = false; reading = true; keepAwake(true);
+  let failed = false;
+  for(let i = 0; i < uploads.length; i++){
+    const u = uploads[i]; if(u.abc) continue;
+    if(!u.canvas){ u.el.textContent = `${i+1}쪽 · 사진 없음`; u.el.className = "st err"; setReadStatus(`${i+1}쪽 사진이 이 기기에 없습니다. 다시 열어 주세요.`, true); failed = true; continue; }
+    u.el.textContent = `${i+1}쪽 · 읽는 중`; u.el.className = "st";
+    setReadStatus(`${i+1}/${uploads.length}쪽 읽는 중… 한 쪽에 30초~2분 걸립니다.`);
+    ctl = new AbortController();
+    try{
+      const imgs = await stripsFor(u.canvas, lim.images.maxCount);
+      const prev = uploads.slice(0, i).filter(x => x.abc);
+      const cont = prev.length ? CONT(headerOf(prev[0].abc), prev[prev.length - 1].abc.trim().split("\n").slice(-4).join("\n")) : "";
+      const {text} = await sample(PROMPT(imgs.length, cont), {images: imgs, modelTier: "complex", signal: ctl.signal, onText: () => { u.el.textContent = `${i+1}쪽 · 받아쓰는 중`; }});
+      u.abc = cleanupAbc(extractAbc(text)); saveState();
+      if(measureCheck(u.abc).length){
+        u.el.textContent = `${i+1}쪽 · 박자 확인`; setReadStatus(`${i+1}쪽 박자가 맞지 않는 마디를 고치는 중…`);
+        try{ u.abc = await fixText(u.abc, ctl.signal, [await canvasToBlob(u.canvas)]); }catch(e){ if(e?.code === "cancelled") throw e; }
+      }
+      u.el.textContent = `${i+1}쪽 · 완료`; u.el.className = "st ok";
+      loadFromPages();
+    }catch(e){
+      failed = true; u.el.textContent = `${i+1}쪽 · 실패`; u.el.className = "st err";
+      setReadStatus(ERR[e?.code] || "인식 중 문제가 생겼습니다. 다시 눌러 주세요.", true);
+      if(["cancelled","not_granted","sampling_disabled","images_unavailable","rate_limited","session_expired","no_key","bad_key","no_credit","network"].includes(e?.code)) break;
+    }
+  }
+  reading = false; keepAwake(false); $("stopBtn").hidden = true; setReadLabel();
+  const done = uploads.filter(u => u.abc).length;
+  if(done && !failed){
+    setReadStatus(`${done}쪽을 읽었습니다.`); closeDlg("dlgOpen");
+    const made = makeParts(true);
+    toast(made ? `${done}쪽을 읽어 전체 악보와 파트별 악보(${made})를 만들었습니다. 위쪽 탭에서 바꿔 볼 수 있습니다.` : `${done}쪽을 읽어 문서로 만들었습니다. 되돌리기로 이전 문서로 돌아갈 수 있습니다.`, {ms: 8000});
+  }
+};
+$("stopBtn").onclick = () => ctl?.abort();
+function loadFromPages(){
+  const merged = recogAbc(); if(!merged) return;
+  if(active !== 0) switchDoc(0, true);
+  if(score !== merged){ undoStack.push({abc: score, sel: null}); redoStack = []; }
+  score = merged; isExample = false; sel = null; part = ""; viewMode = "doc";
+  docChanged();
+}
+
+// ================= export =================
+function fileBase(){
+  const t = headerLine(score, "T").replace(/[\\/:*?"<>|]/g, "").slice(0, 40) || "악보";
+  const pn = part ? (voices.find(v => v.id === part)?.name || part) : (active ? docs[active].name : ""), k = parseKey(score);
+  return `${t}${pn ? "_" + pn : ""}_${keyName(k.pc, k.minor).replace("♯","sharp").replace("♭","flat")}`;
+}
+const DL_ERR = {host_unavailable:"이 앱에서는 파일을 저장할 수 없습니다. 휴대폰 브라우저에서 claude.ai로 열어 저장해 주세요.", rate_limited:"저장 창이 이미 떠 있습니다.", too_large:"파일이 너무 큽니다."};
+async function saveFile(filename, data){
+  if(!downloads){ toast("이 화면에서는 파일을 저장할 수 없습니다. 휴대폰 브라우저에서 claude.ai로 열어 주세요.", {err:true}); return; }
+  try{ await downloads.save({filename, data}); toast(`${filename} 저장했습니다.`); }
+  catch(e){ if(e?.code !== "declined") toast(DL_ERR[e?.code] || "저장하지 못했습니다.", {err:true}); }
+}
+async function svgToCanvas(svg, S = 3){
+  const vb = svg.viewBox.baseVal;
+  const w = parseFloat(svg.getAttribute("width")) || (vb && vb.width) || svg.clientWidth;
+  const h = parseFloat(svg.getAttribute("height")) || (vb && vb.height) || svg.clientHeight;
+  const clone = svg.cloneNode(true);
+  clone.setAttribute("xmlns","http://www.w3.org/2000/svg"); if(!clone.getAttribute("viewBox")) clone.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  clone.setAttribute("width", w*S); clone.setAttribute("height", h*S); clone.style.color = "#111";
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], {type:"image/svg+xml"}));
+  try{ const img = await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=url; });
+    const c = document.createElement("canvas"); c.width = Math.round(w*S); c.height = Math.round(h*S);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0); return {canvas:c, w, h, S};
+  } finally { URL.revokeObjectURL(url); }
+}
+async function printRender(){
+  const h = $("hiddenRender"); h.textContent = "";
+  const vt = viewText().text, ct = condenseOn ? condenseRests(vt).text : vt;
+  const pt = forDisplay(ensureTempo(pinLineKeys(ct).text));
+  ABCJS.renderAbc(h, pt, layoutOpts(pt, 700, true));
+  const svg = h.querySelector("svg"); if(!svg) return null;
+  styleRestCounts(h);
+  const sys = systemExtents(svg);
+  const bx = sys.bx || null;
+  const r = await svgToCanvas(svg, 3), cuts = [0];
+  for(let i = 1; i < sys.length; i++) cuts.push(cutBetween(sys[i-1], sys[i]));
+  cuts.push(r.h); h.textContent = "";
+  return {...r, cuts, sys, bx};
+}
+function slice(r, y0, y1){ const c = document.createElement("canvas"); c.width = r.canvas.width; c.height = Math.max(1, Math.round((y1-y0)*r.S));
+  c.getContext("2d").drawImage(r.canvas, 0, Math.round(y0*r.S), c.width, c.height, 0, 0, c.width, c.height); return c; }
+// lay systems out on A4 pages (2x of 595x842pt); every page but the last spreads its lines evenly down the page
+async function composePages(){
+  const r = await printRender(); if(!r) return null;
+  const W = 1190, H = 1684, M = 80, FOOT = 50, CW = W - 2 * M, UH = H - 2 * M - FOOT, GAP = 34;
+  const x0 = Math.max(0, (r.bx ? r.bx[0] : 0) - 3), x1 = Math.min(r.w, (r.bx ? r.bx[1] : r.w) + 3), k = CW / ((x1 - x0) * r.S);
+  const sys = (r.sys && r.sys.length ? r.sys : [[0, r.h]]).map((e, i) => {
+    const a = i === 0 ? 0 : Math.max(0, e[0] - 4), b = Math.min(r.h, e[1] + 4);
+    return {a, b, h: (b - a) * r.S * k};
+  });
+  const fixed = parseInt(pageCfg.perPage, 10), pages = []; let cur = [], used = 0;
+  sys.forEach((s0, i) => {
+    const need = used + (cur.length ? GAP : 0) + s0.h;
+    const full = fixed > 0 ? (cur.length >= fixed || (cur.length && need > UH)) : (cur.length && need > UH);
+    if(full){ pages.push(cur); cur = []; used = 0; }
+    used += (cur.length ? GAP : 0) + s0.h; cur.push(s0);
+  });
+  if(cur.length) pages.push(cur);
+  return pages.map((pg, pi) => {
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+    const total = pg.reduce((a, s0) => a + s0.h, 0) + GAP * (pg.length - 1), extra = UH - total, last = pi === pages.length - 1;
+    const gap = GAP + ((!last && pg.length > 1 && extra > 0 && extra < UH * 0.5) ? Math.min(extra / (pg.length - 1), 120) : 0);
+    let y = M;
+    pg.forEach(s0 => {
+      const sx = Math.round(x0 * r.S), sw = Math.round((x1 - x0) * r.S), sy = Math.round(s0.a * r.S), sh = Math.max(1, Math.round((s0.b - s0.a) * r.S));
+      g.drawImage(r.canvas, sx, sy, sw, sh, M, y, CW, s0.h); y += s0.h + gap;
+    });
+    if(pages.length > 1){ g.fillStyle = "#888"; g.font = "22px sans-serif"; g.textAlign = "center"; g.fillText(`${pi + 1} / ${pages.length}`, W / 2, H - M / 2); }
+    return c;
+  });
+}
+let previewOn = false;
+async function showPreview(){
+  const work = $("work");
+  work.querySelectorAll(".pv").forEach(e => e.remove());
+  $("paper").hidden = previewOn;
+  if(!previewOn) return;
+  const pv = document.createElement("div"); pv.className = "pv"; pv.textContent = "미리보기를 만드는 중…"; work.prepend(pv);
+  const pages = await composePages(); pv.textContent = "";
+  if(!pages){ pv.textContent = "악보가 비어 있습니다."; return; }
+  pages.forEach((c, i) => { const im = document.createElement("img"); im.alt = `${i + 1}쪽`; im.src = c.toDataURL("image/png"); im.className = "pvpage"; pv.append(im); });
+  $("sbPage").textContent = `전체 ${pages.length}쪽 (인쇄)`;
+}
+let jsPdfReady = null;
+async function exportPdf(){
+  if(!downloads){ saveFile("x.pdf", ""); return; }
+  toast("PDF를 만드는 중…");
+  try{ if(!jsPdfReady) jsPdfReady = loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"); await jsPdfReady; }
+  catch(e){ jsPdfReady = null; toast("PDF 도구를 불러오지 못했습니다.", {err:true}); return; }
+  const pages = await composePages(); if(!pages){ toast("저장할 악보가 없습니다.", {err:true}); return; }
+  const doc = new window.jspdf.jsPDF({unit:"pt", format:"a4"}), PW = 595.28, PH = 841.89;
+  pages.forEach((c, i) => { if(i) doc.addPage(); doc.addImage(c.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, PW, PH); });
+  await saveFile(`${fileBase()}.pdf`, doc.output("blob"));
+}
+async function exportPng(){
+  if(!downloads){ saveFile("x.png", ""); return; }
+  const r = await printRender(); if(!r){ toast("저장할 악보가 없습니다.", {err:true}); return; }
+  const pad = 60, out = document.createElement("canvas"); out.width = r.canvas.width + pad*2; out.height = r.canvas.height + pad*2;
+  const g = out.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, out.width, out.height); g.drawImage(r.canvas, pad, pad);
+  await saveFile(`${fileBase()}.png`, await canvasToBlob(out, "image/png"));
+}
+function exportTxt(){ saveFile(`${fileBase()}.txt`, viewText().text); }
+
+// ================= playback =================
+// Prepare a text that plays correctly: tempo changes reach every voice at the same measure,
+// and in-measure overlays (&) become their own voices (abcjs mis-times notes after some overlays).
+const BAR_SPLIT = /(:\|\]|\|\]|\|\||:\|:|::|:\||\|:|\[\||\|)/;
+function forPlayback(abc){
+  const vs = voicesOf(abc); if(vs[0].id === "_") return abc;
+  const lines = abc.split("\n"), kIdx = lines.findIndex(l => /^K:/.test(l)); if(kIdx < 0) return abc;
+  let cur = vs[0].id; const items = [];
+  lines.forEach((l, i) => {
+    if(i <= kIdx) return;
+    let m;
+    if((m = l.match(/^V:\s*([^\s\]]+)/))){ cur = m[1]; return; }
+    if(/^[A-Za-z]:/.test(l) || /^%/.test(l) || !l.trim()) return;
+    m = l.match(/^\s*\[V:\s*([^\]\s]+)[^\]]*\]\s*/);
+    const it = m ? {i, voice: m[1], prefix: m[0], body: l.slice(m[0].length)} : {i, voice: cur, prefix: "", body: l};
+    if(m) cur = m[1];
+    it.parts = it.body.split(BAR_SPLIT); items.push(it);
+  });
+  const segs = {};
+  items.forEach(it => { for(let k = 0; k < it.parts.length; k += 2) if(it.parts[k].trim()) (segs[it.voice] = segs[it.voice] || []).push({it, k}); });
+  // tempo changes -> every voice
+  Object.entries(segs).forEach(([v, list]) => list.forEach((sg, mi) => {
+    const qs = sg.it.parts[sg.k].match(/\[Q:[^\]]*\]/g); if(!qs) return;
+    Object.entries(segs).forEach(([w, l2]) => { if(w === v || !l2[mi]) return; const t = l2[mi];
+      qs.forEach(q => { if(!t.it.parts[t.k].includes(q)) t.it.parts[t.k] = q + " " + t.it.parts[t.k]; }); });
+  }));
+  // overlays -> separate voices
+  const ovVoices = new Set(items.filter(it => it.body.includes("&")).map(it => it.voice));
+  const mm = (headerFields(abc).M || "4/4").match(/(\d+)\/(\d+)/), meter = mm ? +mm[1] / +mm[2] : 1;
+  const rest = "x" + durStr(meter / unitLen(abc));
+  items.forEach(it => {
+    if(!ovVoices.has(it.voice)) return;
+    it.ov = it.parts.map((seg, k) => {
+      if(k % 2) return seg;
+      if(!seg.trim()) return seg;
+      const amp = seg.indexOf("&");
+      const main = amp >= 0 ? seg.slice(0, amp) : seg, ov = amp >= 0 ? seg.slice(amp + 1).split("&")[0] : ` ${rest} `;
+      if(amp >= 0) it.parts[k] = main;
+      const ending = (main.match(/^\s*\[?\d[\d,-]*\s*/) || [""])[0];
+      const fields = (main.match(/\[[KQML]:[^\]]*\]/g) || []).join("");
+      return ending + fields + ov;
+    });
+  });
+  // overlay voices go after every voice line of the same system, so staves keep their order
+  const out = [], pending = {}, group = new Set();
+  lines.forEach((l, i) => {
+    if(/^%%(score|staves)/.test(l)) return;
+    const it = items.find(x => x.i === i);
+    if(items.length && i === items[0].i) [...ovVoices].forEach(v => out.push(`V:${v}_ov`));
+    if(!it){ if(!/^w:/i.test(l)){ flush(); group.clear(); } out.push(l); return; }
+    if(group.has(it.voice)){ flush(); group.clear(); }
+    group.add(it.voice);
+    out.push(it.prefix + it.parts.join(""));
+    if(it.ov) pending[i] = `[V:${it.voice}_ov] ` + it.ov.join("");
+  });
+  function flush(){ Object.keys(pending).forEach(k => { out.push(pending[k]); delete pending[k]; }); }
+  flush();
+  return out.join("\n");
+}
+let actx = null, master = null, wave = null, playTimers = [], playTCs = [], isPlaying = false, lit = [];
+function clearLit(){ lit.forEach(e => e.classList.remove("abcjs-playing")); lit = []; }
+function setPlayUi(on){ isPlaying = on; $("playIc").textContent = on ? "■" : "▶"; $("playLbl").textContent = on ? "멈춤" : "처음부터"; }
+function stopPlay(){
+  playTimers.forEach(id => { clearTimeout(id); clearInterval(id); }); playTimers = [];
+  playTCs.forEach(t => { try{ t.stop(); }catch(e){} }); playTCs = [];
+  if(master && actx){ try{ master.gain.cancelScheduledValues(actx.currentTime); master.gain.setTargetAtTime(0, actx.currentTime, 0.03); const m = master; setTimeout(() => m.disconnect(), 300); }catch(e){} }
+  master = null; clearLit(); if(isPlaying) setPlayUi(false);
+  if(noCondense){ noCondense = false; setTimeout(() => render(), 0); }
+}
+function pianoNote(t, dur, midi, vel){
+  const f = 440 * Math.pow(2, (midi - 69) / 12);
+  const o = actx.createOscillator(); o.setPeriodicWave(wave); o.frequency.value = f;
+  const flt = actx.createBiquadFilter(); flt.type = "lowpass";
+  flt.frequency.setValueAtTime(Math.min(14000, f * 10), t); flt.frequency.exponentialRampToValueAtTime(Math.max(f * 2.5, 400), t + 1.5);
+  const g = actx.createGain(), peak = 0.22 * vel, decay = Math.min(4, 2.2 * Math.pow(0.5, (midi - 60) / 18));
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + 0.005); g.gain.setTargetAtTime(peak * 0.25, t + 0.005, decay * 0.18);
+  const end = t + Math.max(dur, 0.06); g.gain.setTargetAtTime(0.0001, end, 0.06);
+  o.connect(flt); flt.connect(g); g.connect(master); o.start(t); o.stop(end + 0.5);
+}
+async function startPlay(fromWhole){
+  if(!disp.vo){ toast("재생할 악보가 없습니다.", {err:true}); return; }
+  stopPlay();
+  if((disp.cond || []).length){ noCondense = true; render(true); }
+  // a fresh audio context each time follows the device's current output rate (iOS can otherwise play everything slow and flat)
+  try{
+    if(actx){ try{ actx.close(); }catch(e){} }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    try{ actx = new AC({latencyHint: "playback"}); }catch(e){ actx = new AC(); }
+    await actx.resume(); wave = null;
+  }catch(e){ toast("이 기기에서는 소리를 낼 수 없습니다.", {err:true}); return; }
+  if(!wave){ const real = new Float32Array([0,1,0.45,0.28,0.16,0.11,0.07,0.05,0.03,0.02]); wave = actx.createPeriodicWave(real, new Float32Array(real.length)); }
+  const comp = actx.createDynamicsCompressor(); comp.connect(actx.destination);
+  master = actx.createGain(); master.gain.value = 0.55; master.connect(comp);
+  const speed = +$("speedSel").value || 1, h = $("hiddenRender"); h.textContent = "";
+  let text = disp.text; if(part) text = extractPart(viewMode === "recog" ? recogAbc() : score, part);
+  let pt = ensureTempo(text); try{ pt = forPlayback(pt); }catch(e){}
+  pt = pinLineKeys(pt, /_ov$/).text;
+  const vo = ABCJS.renderAbc(h, pt)[0]; h.textContent = "";
+  const a = vo.setUpAudio({chordsOff: !$("accompChk").checked});
+  const mf = vo.getMeterFraction(), meter = (mf && mf.num && mf.den) ? mf.num / mf.den : 1;
+  const spw = vo.millisecondsPerMeasure() / 1000 / meter / speed, n = Math.max(1, a.tracks.length), t0 = actx.currentTime + 0.15;
+  let endT = 0; const queue = [];
+  a.tracks.forEach(tr => tr.forEach(e => { if(e.cmd === "note" && e.pitch > 0 && e.start >= fromWhole - 1e-9){
+    queue.push({t: (e.start - fromWhole) * spw, d: e.duration * spw, p: e.pitch, v: (e.volume || 90) / 127 / Math.sqrt(n)});
+    endT = Math.max(endT, (e.start - fromWhole + e.duration) * spw); } }));
+  queue.sort((x, y) => x.t - y.t);
+  // schedule only a few seconds ahead instead of thousands of notes at once
+  let qi = 0; const myMaster = master;
+  const pump = () => {
+    if(master !== myMaster || !actx) return;
+    const horizon = actx.currentTime + 2.5;
+    while(qi < queue.length && t0 + queue[qi].t < horizon){ const q = queue[qi++]; pianoNote(t0 + q.t, q.d, q.p, q.v); }
+  };
+  pump(); playTimers.push(setInterval(pump, 300));
+  setPlayUi(true);
+  const shown = disp.vo;
+  playTimers.push(setTimeout(() => {
+    if(!isPlaying) return;
+    const tc = new ABCJS.TimingCallbacks(shown, {qpm: shown.getBpm() * speed, eventCallback: ev => {
+      clearLit(); if(!ev) return;
+      (ev.elements || []).forEach(gr => gr.forEach(el => { el.classList.add("abcjs-playing"); lit.push(el); }));
+      const first = lit[0], work = $("work");
+      if(first){ const r = first.getBoundingClientRect(), wr = work.getBoundingClientRect(); if(r.top < wr.top + 30 || r.bottom > wr.bottom - 30) first.scrollIntoView({block:"center", behavior: RM()}); }
+    }});
+    playTCs.push(tc);
+    if(fromWhole > 0) tc.start(fromWhole * spw * speed, "seconds"); else tc.start();
+  }, 150));
+  playTimers.push(setTimeout(() => { stopPlay(); }, 150 + (endT + 0.4) * 1000));
+}
+function playFromSel(){
+  if(!sel) return;
+  const ms = measuresOf(score), k = measureAt(ms, sel.staff, sel.start); if(k < 0) return;
+  startPlay(ms.staffs[sel.staff].slice(0, k).reduce((a, m) => a + m.dur, 0));
+}
+$("speedSel").onchange = $("accompChk").onchange = () => { if(isPlaying){ stopPlay(); startPlay(0); } };
+
+// ================= saving =================
+const store = (() => {
+  let dbp;
+  const open = () => dbp || (dbp = new Promise((res, rej) => { const r = indexedDB.open("score-transposer", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+  return {
+    async get(k){ try{ const db = await open(); return await new Promise((res, rej) => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }catch(e){ return undefined; } },
+    async set(k, v){ try{ const db = await open(); await new Promise((res, rej) => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); }catch(e){} }
+  };
+})();
+const LS_KEY = "scoreState.v3";
+let dbApi = null, uid = null, restored = false, saveT = null;
+function stateObj(){
+  docs[active].score = score;
+  return {v: 3, updatedAt: Date.now(), score: isExample ? null : docs[0].score, active,
+    docs: isExample ? null : docs.map(d => ({name: d.name, score: d.score})), pages: uploads.map(u => ({name: u.name, abc: u.abc || null}))};
+}
+function canSave(){ return restored && (!isExample || uploads.length); }
+function writeState(){
+  const st = stateObj();
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(st)); }catch(e){}
+  if(dbApi && uid){ dbApi.doc(`data/users/${uid}/session`).set(st).then(() => { $("savedLbl").textContent = "계정에 저장됨"; }).catch(() => { $("savedLbl").textContent = "이 기기에 저장됨"; }); }
+  else $("savedLbl").textContent = "이 기기에 저장됨";
+}
+function saveState(){ if(!canSave()) return; $("savedLbl").textContent = "저장 중…"; clearTimeout(saveT); saveT = setTimeout(writeState, 500); }
+function saveNow(){ if(!canSave()) return; clearTimeout(saveT); writeState(); }
+addEventListener("pagehide", saveNow);
+document.addEventListener("visibilitychange", () => { if(document.visibilityState === "hidden") saveNow(); });
+function saveImages(){ return store.set("images", uploads.map(u => u.canvas ? u.canvas.toDataURL("image/jpeg", 0.85) : null)); }
+function upgradeOld(st){
+  if(st.score) return st.score;
+  const merged = mergeAbc((st.pages || []).filter(p => p.abc).map(p => p.abc)); if(!merged) return null;
+  let out = merged; const s = st.settings;
+  try{
+    if(s && typeof s.target === "number"){
+      const k = parseKey(out); dir = s.dir || "near"; const n = stepsFor(k.pc, s.target); dir = "near";
+      if(n){ const h = $("hiddenRender"); out = ABCJS.strTranspose(out, ABCJS.renderAbc(h, out), n); h.textContent = ""; }
+    }
+    if(s?.clefSet) out = applyClefsTo(out, s.clefSet);
+  }catch(e){}
+  return out;
+}
+async function restoreAll(){
+  let st = null;
+  try{ st = JSON.parse(localStorage.getItem(LS_KEY) || "null"); }catch(e){}
+  if(!st){ try{ st = JSON.parse(localStorage.getItem("scoreState.v2") || "null"); }catch(e){} }
+  if(dbApi && uid){ try{ const snap = await dbApi.doc(`data/users/${uid}/session`).get();
+    if(snap.exists){ const d = snap.data(); if(!st || (d.updatedAt || 0) >= (st.updatedAt || 0)) st = d; } }catch(e){} }
+  let imgs = await store.get("images");
+  if(!st){
+    const old = await store.get("session");
+    if(old?.uploads?.length){
+      st = {pages: old.uploads.map((u, i) => ({name: u.name, abc: old.results?.[i] || null}))};
+      try{ imgs = await Promise.all(old.uploads.map(u => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.onerror = () => r(null); fr.readAsDataURL(u.blob); }))); }catch(e){ imgs = null; }
+    }
+  }
+  restored = true;
+  if(!st || (!st.score && !(st.pages || []).length)) return;
+  const pagesSt = st.pages || [], useImgs = Array.isArray(imgs) && imgs.length === pagesSt.length;
+  uploads = await Promise.all(pagesSt.map(async (p, i) => {
+    let canvas = null; if(useImgs && imgs[i]){ try{ canvas = await srcToCanvas(imgs[i]); }catch(e){} }
+    return {name: p.name, abc: p.abc || null, canvas};
+  }));
+  drawThumbs(); setReadLabel();
+  const sc = st.v === 3 ? st.score : upgradeOld(st);
+  if(sc){
+    docs = Array.isArray(st.docs) && st.docs.length ? st.docs.map(d => ({name: d.name, score: d.score})) : [{name: "전체 악보", score: sc}];
+    docStacks = docs.map(() => ({u: [], r: []}));
+    active = Math.min(Math.max(0, st.active | 0), docs.length - 1);
+    score = docs[active].score; undoStack = docStacks[active].u; redoStack = docStacks[active].r;
+    isExample = false; sel = null;
+    const before = score, cl = cleanupAbc(score);
+    if(cl !== before){ undoStack.push({abc: before, sel: null}); score = cl; }
+    docChanged();
+    toast(cl !== before ? "저장해 둔 악보를 불러와 크레센도·음자리표를 정리했습니다. 되돌리기로 원래대로 돌릴 수 있습니다." : "저장해 둔 악보를 불러왔습니다.", {ms: 6000});
+  }
+  const pending = uploads.filter(u => !u.abc).length;
+  if(pending) setReadStatus(uploads.some(u => !u.abc && !u.canvas) ? "남은 쪽 사진이 이 기기에 없습니다. 다시 열어 주세요." : `${pending}쪽이 남아 있습니다. ‘이어서 읽기’를 누르세요.`);
+}
+
+// ================= backup (move to another phone / app) =================
+async function exportBackup(){
+  if(!restored){ toast("아직 불러오는 중입니다.", {err:true}); return; }
+  const st = stateObj(); st.images = await store.get("images") || null; st.kind = "score-backup";
+  const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}`;
+  await saveFile(`악보백업_${ymd}.json`, new Blob([JSON.stringify(st)], {type: "application/json"}));
+}
+$("backupFile").onchange = async () => {
+  const f = $("backupFile").files[0]; if(!f) return;
+  let st; try{ st = JSON.parse(await f.text()); }catch(e){ st = null; }
+  if(!st || !(st.score || (st.docs && st.docs.length) || (st.pages && st.pages.length))){ toast("악보 백업 파일이 아닙니다.", {err:true}); return; }
+  if(!confirm("지금 열려 있는 악보를 백업 파일의 악보로 바꿀까요?")) return;
+  const imgs = st.images; delete st.images; delete st.kind; st.updatedAt = Date.now();
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(st)); }catch(e){ toast("저장 공간이 부족합니다.", {err:true}); return; }
+  await store.set("images", Array.isArray(imgs) && imgs.length === (st.pages || []).length ? imgs : (st.pages || []).map(() => null));
+  if(dbApi && uid){ try{ await dbApi.doc(`data/users/${uid}/session`).set(st); }catch(e){} }
+  restored = false; location.reload();
+};
+
+// ================= installed app (outside Claude): own key, plain downloads =================
+const STANDALONE = !window.claude?.use;
+function apiKey(){ try{ return localStorage.getItem("score.apikey") || localStorage.getItem("wk.apikey") || ""; }catch(e){ return ""; } }
+function openKeyDlg(){
+  let own = ""; try{ own = localStorage.getItem("score.apikey") || ""; }catch(e){}
+  $("apiKeyIn").value = own;
+  $("apiKeyState").textContent = own ? "이 앱에 넣은 키를 쓰고 있습니다." : apiKey() ? "운동 코치 앱의 키를 같이 쓰고 있습니다." : "아직 키가 없습니다.";
+  openDlg("dlgApiKey");
+}
+$("apiKeySave").onclick = () => { const v = $("apiKeyIn").value.trim(); if(!v){ toast("키를 넣어 주세요.", {err:true}); return; }
+  try{ localStorage.setItem("score.apikey", v); }catch(e){} closeDlg("dlgApiKey"); toast("키를 저장했습니다."); };
+$("apiKeyDel").onclick = () => { try{ localStorage.removeItem("score.apikey"); }catch(e){} closeDlg("dlgApiKey"); toast("이 앱의 키를 지웠습니다."); };
+function apiErr(code, msg){ const e = new Error(msg || code); e.code = code; return e; }
+async function shrinkImage(b){
+  const bmp = await createImageBitmap(b), m = Math.max(bmp.width, bmp.height), sc = Math.min(1, 2400 / m);
+  if(sc === 1 && b.size < 3.5e6){ bmp.close?.(); return b; }
+  const c = document.createElement("canvas"); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+  return canvasToBlob(c, "image/jpeg", 0.85);
+}
+function blobToB64(b){ return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1]); fr.onerror = () => rej(fr.error); fr.readAsDataURL(b); }); }
+function makeApiSample(){
+  const f = async (prompt, {images = [], signal, onText} = {}) => {
+    const key = apiKey(); if(!key) throw apiErr("no_key");
+    const content = [];
+    for(const b of images || []) content.push({type: "image", source: {type: "base64", media_type: "image/jpeg", data: await blobToB64(await shrinkImage(b))}});
+    content.push({type: "text", text: prompt});
+    let r;
+    try{
+      r = await fetch("https://api.anthropic.com/v1/messages", {method: "POST", signal,
+        headers: {"content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true"},
+        body: JSON.stringify({model: "claude-opus-5-5", max_tokens: 32000, stream: true, messages: [{role: "user", content}]})});
+    }catch(e){ throw apiErr(e?.name === "AbortError" ? "cancelled" : "network"); }
+    if(!r.ok){
+      let msg = ""; try{ msg = (await r.json())?.error?.message || ""; }catch(e){}
+      throw apiErr(r.status === 401 || r.status === 403 ? "bad_key" : /credit/i.test(msg) ? "no_credit" : r.status === 429 || r.status === 529 ? "rate_limited" : r.status === 400 && /image/i.test(msg) ? "image_rejected" : "api_error", msg);
+    }
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", text = "", stop = null;
+    try{
+      for(;;){
+        const {done, value} = await rd.read(); if(done) break;
+        buf += dec.decode(value, {stream: true});
+        let i; while((i = buf.indexOf("\n")) >= 0){
+          const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+          if(!line.startsWith("data:")) continue;
+          let ev; try{ ev = JSON.parse(line.slice(5)); }catch(e){ continue; }
+          if(ev.type === "content_block_delta" && ev.delta?.type === "text_delta"){ text += ev.delta.text; onText?.(text); }
+          else if(ev.type === "message_delta") stop = ev.delta?.stop_reason || stop;
+          else if(ev.type === "error") throw apiErr(ev.error?.type === "overloaded_error" ? "rate_limited" : "api_error", ev.error?.message);
+        }
+      }
+    }catch(e){ if(e?.code) throw e; throw apiErr(e?.name === "AbortError" ? "cancelled" : "network"); }
+    if(stop === "refusal") throw apiErr("refused");
+    return {text};
+  };
+  f.limits = async () => ({images: {maxCount: 20}});
+  return f;
+}
+const plainDownloads = {async save({filename, data}){
+  const blob = data instanceof Blob ? data : new Blob([data], {type: /\.(txt|abc)$/.test(filename) ? "text/plain;charset=utf-8" : "application/octet-stream"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}};
+if(STANDALONE){
+  sample = makeApiSample(); downloads = plainDownloads;
+  document.querySelectorAll(".standalone-only").forEach(el => el.hidden = false);
+  if(!apiKey()) setTimeout(() => toast("악보 사진을 읽으려면 파일 → Claude 키에서 API 키를 넣어 주세요. 운동 코치 앱 키가 있으면 자동으로 씁니다.", {ms: 7000}), 2500);
+}
+
+// ================= boot =================
+voices = voicesOf(score); buildPartSel(); render(); updateRhythm(); lastW = $("work").clientWidth;
+if(window.claude?.use){
+  claude.use("sample").then(s => { sample = s; });
+  claude.use("downloads").then(d => { downloads = d; });
+  Promise.all([claude.use("db"), claude.use("user")]).then(async ([d, u]) => {
+    dbApi = d; try{ uid = u ? await u.id() : null; }catch(e){ uid = null; }
+    restoreAll();
+  });
+} else restoreAll();
+})();
+</script>
+
+<script>
+if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js", {scope: "./"}).catch(() => {}));
+</script>
+</body>
+</html>
