@@ -91,6 +91,10 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 .pickbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(42px + env(safe-area-inset-bottom,0px));background:#1F7A4D;color:#fff;border-radius:10px;padding:6px 6px 6px 14px;font-size:.85rem;width:max-content;max-width:min(94vw,560px);z-index:41;box-shadow:0 4px 14px rgba(0,0,0,.3);display:flex;gap:10px;align-items:center;opacity:.95}
 .pickbar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.picking .work{padding-bottom:45vh}
+.liblist{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow:auto}
+.liblist li{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fff}
+.liblist .t{flex:1;min-width:0}.liblist .t b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.liblist .t small{color:var(--muted)}
+.liblist li.cur{background:var(--accent-soft);border-color:var(--accent)}
 .pickbar button{background:#fff;color:#1F7A4D;border:0;border-radius:6px;padding:5px 10px;font-weight:700;white-space:nowrap}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(42px + env(safe-area-inset-bottom,0px));background:#263042;color:#fff;border-radius:8px;padding:9px 14px;font-size:.86rem;width:max-content;max-width:min(92vw,560px);z-index:40;box-shadow:0 6px 20px rgba(0,0,0,.3);display:flex;gap:10px;align-items:center}
 .toast.err{background:#8E2F12}
@@ -161,6 +165,7 @@ textarea{width:100%;min-height:46vh;font-family:var(--mono);font-size:.8rem;line
       <button class="rb big" data-act="new"><span class="ic">🗋</span>새 악보</button>
       <button class="rb big" data-act="open"><span class="ic">📂</span>사진·PDF 열기</button>
       <button class="rb big" data-act="read"><span class="ic">👁</span><span id="readLbl">악보 읽기</span></button>
+      <button class="rb big" data-act="library"><span class="ic">🗂</span>보관함</button>
     </div><div class="glabel">문서</div></div>
     <div class="grp"><div class="items">
       <button class="rb" data-act="preview"><span class="ic">🗐</span>미리보기</button>
@@ -361,6 +366,12 @@ textarea{width:100%;min-height:46vh;font-family:var(--mono);font-size:.8rem;line
   <footer><button class="btn" data-close>취소</button><button class="btn primary" id="pcApply">적용</button></footer>
 </div></div>
 
+<div class="sheet" id="dlgLib" hidden><div class="card" role="dialog" aria-labelledby="dlgLibT">
+  <header><span id="dlgLibT">보관함 · 예전 악보</span><button data-close aria-label="닫기">✕</button></header>
+  <div class="body"><p class="hint">새 악보를 만들거나 새 사진을 열면 그전 악보가 여기에 남습니다. ‘열기’를 누르면 지금 악보도 보관함에 남기고 그 악보로 바꿉니다.</p>
+    <ul class="liblist" id="libList"></ul></div>
+  <footer><button class="btn" data-close>닫기</button></footer>
+</div></div>
 <div class="sheet" id="dlgApiKey" hidden><div class="card" role="dialog" aria-labelledby="dlgApiKeyT">
   <header><span id="dlgApiKeyT">Claude API 키</span><button data-close aria-label="닫기">✕</button></header>
   <div class="body">
@@ -1363,7 +1374,7 @@ function newScoreAbc(){
   }
   return head.concat(lines).join("\n");
 }
-$("nsBtn").onclick = () => { closeDlg("dlgNew"); if(active !== 0) switchDoc(0, true); docs = [docs[0]]; docStacks = [docStacks[0]]; part = ""; viewMode = "doc"; restored = true; commit(newScoreAbc(), null, "새 악보를 만들었습니다. 쉼표를 눌러 음표를 넣으세요."); };
+$("nsBtn").onclick = async () => { await archiveCurrent(); curId = newId(); uploads = []; drawThumbs(); setReadLabel(); setReadStatus(""); store.set("images", []); closeDlg("dlgNew"); if(active !== 0) switchDoc(0, true); docs = [docs[0]]; docStacks = [docStacks[0]]; part = ""; viewMode = "doc"; restored = true; commit(newScoreAbc(), null, "새 악보를 만들었습니다. 쉼표를 눌러 음표를 넣으세요."); };
 
 // ================= ribbon =================
 function showTab(t){
@@ -1376,6 +1387,7 @@ function setZoom(z){ zoom = Math.max(0.5, Math.min(2.5, z)); try{ localStorage.s
 const ACTIONS = {
   new: () => openDlg("dlgNew"), open: () => openDlg("dlgOpen"), read: () => openDlg("dlgOpen"),
   pdf: () => exportPdf(), png: () => exportPng(), txt: () => exportTxt(),
+  library: () => openLib(),
   backup: () => exportBackup(), restore: () => { $("backupFile").value = ""; $("backupFile").click(); },
   apikey: () => openKeyDlg(),
   info: () => { fillInfo(); openDlg("dlgInfo"); },
@@ -1527,6 +1539,7 @@ function drawThumbs(){
   });
 }
 async function addFiles(files){
+  await archiveCurrent(); curId = newId();
   uploads = []; setReadStatus("파일을 여는 중…");
   for(const f of files){
     try{ const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
@@ -1896,10 +1909,12 @@ const store = (() => {
   };
 })();
 const LS_KEY = "scoreState.v3";
-let dbApi = null, uid = null, restored = false, saveT = null;
+let dbApi = null, uid = null, restored = false, saveT = null, curId = null;
+function newId(){ return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 function stateObj(){
   docs[active].score = score;
-  return {v: 3, updatedAt: Date.now(), score: isExample ? null : docs[0].score, active,
+  if(!curId) curId = newId();
+  return {v: 3, id: curId, updatedAt: Date.now(), score: isExample ? null : docs[0].score, active,
     docs: isExample ? null : docs.map(d => ({name: d.name, score: d.score})), pages: uploads.map(u => ({name: u.name, abc: u.abc || null}))};
 }
 function canSave(){ return restored && (!isExample || uploads.length); }
@@ -1941,7 +1956,7 @@ async function restoreAll(){
       try{ imgs = await Promise.all(old.uploads.map(u => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.onerror = () => r(null); fr.readAsDataURL(u.blob); }))); }catch(e){ imgs = null; }
     }
   }
-  restored = true;
+  restored = true; curId = st?.id || null;
   if(!st || (!st.score && !(st.pages || []).length)) return;
   const pagesSt = st.pages || [], useImgs = Array.isArray(imgs) && imgs.length === pagesSt.length;
   uploads = await Promise.all(pagesSt.map(async (p, i) => {
@@ -1968,7 +1983,7 @@ async function restoreAll(){
 // ================= backup (move to another phone / app) =================
 async function exportBackup(){
   if(!restored){ toast("아직 불러오는 중입니다.", {err:true}); return; }
-  const st = stateObj(); st.images = await store.get("images") || null; st.kind = "score-backup";
+  const st = stateObj(); st.images = await store.get("images") || null; st.kind = "score-backup"; st.library = await libGet();
   const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}`;
   await saveFile(`악보백업_${ymd}.json`, new Blob([JSON.stringify(st)], {type: "application/json"}));
 }
@@ -1976,13 +1991,55 @@ $("backupFile").onchange = async () => {
   const f = $("backupFile").files[0]; if(!f) return;
   let st; try{ st = JSON.parse(await f.text()); }catch(e){ st = null; }
   if(!st || !(st.score || (st.docs && st.docs.length) || (st.pages && st.pages.length))){ toast("악보 백업 파일이 아닙니다.", {err:true}); return; }
-  if(!confirm("지금 열려 있는 악보를 백업 파일의 악보로 바꿀까요?")) return;
-  const imgs = st.images; delete st.images; delete st.kind; st.updatedAt = Date.now();
+  if(!confirm("백업 파일의 악보를 불러올까요? 지금 악보는 보관함에 남습니다.")) return;
+  if(Array.isArray(st.library)){ const list = await libGet();
+    for(const e of st.library){ if(!e?.id) continue; const i = list.findIndex(x => x.id === e.id); if(i < 0) list.push(e); else if((e.updatedAt || 0) > (list[i].updatedAt || 0)) list[i] = e; }
+    list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)); await libPut(list.slice(0, 60)); }
+  delete st.library; delete st.kind;
+  await archiveCurrent(); await applyState(st);
+};
+// ---- 보관함: 예전 악보 목록 (이 기기 IndexedDB, 백업 파일에 함께 들어감)
+async function libGet(){ const l = await store.get("library"); return Array.isArray(l) ? l : []; }
+async function libPut(list){ await store.set("library", list); }
+function titleOf(st){ const sc = st.docs?.[0]?.score || st.score || (st.pages || []).map(p => p.abc).find(Boolean) || ""; const m = sc.match(/^T:(.*)$/m); return (m && m[1].trim()) || "제목 없음"; }
+async function archiveCurrent(){
+  if(!restored || isExample) return;
+  const st = stateObj(); if(!st.score && !st.pages.length) return;
+  st.title = titleOf(st); st.images = await store.get("images") || null;
+  const list = (await libGet()).filter(e => e.id !== st.id); list.unshift(st); await libPut(list.slice(0, 60));
+}
+async function applyState(st){
+  const imgs = st.images; delete st.images; delete st.title; st.updatedAt = Date.now(); st.id = st.id || newId();
   try{ localStorage.setItem(LS_KEY, JSON.stringify(st)); }catch(e){ toast("저장 공간이 부족합니다.", {err:true}); return; }
   await store.set("images", Array.isArray(imgs) && imgs.length === (st.pages || []).length ? imgs : (st.pages || []).map(() => null));
   if(dbApi && uid){ try{ await dbApi.doc(`data/users/${uid}/session`).set(st); }catch(e){} }
   restored = false; location.reload();
-};
+}
+function fmtDate(t){ if(!t) return ""; const d = new Date(t); return `${d.getFullYear()}.${d.getMonth()+1}.${d.getDate()} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; }
+async function openLib(){
+  const ul = $("libList"); ul.textContent = "";
+  const cur = isExample ? null : stateObj(), list = (await libGet()).filter(e => !cur || e.id !== cur.id);
+  const row = (st, isCur) => {
+    const li = document.createElement("li"); if(isCur) li.className = "cur";
+    const t = document.createElement("div"); t.className = "t";
+    const b = document.createElement("b"); b.textContent = titleOf(st);
+    const sm = document.createElement("small"); const n = (st.docs || []).length;
+    sm.textContent = `${isCur ? "지금 보는 악보 · " : ""}${fmtDate(st.updatedAt)}${n > 1 ? ` · 파트 ${n - 1}개` : ""}${(st.pages || []).length ? ` · 사진 ${st.pages.length}쪽` : ""}`;
+    t.append(b, sm); li.append(t);
+    if(!isCur){
+      const o = document.createElement("button"); o.className = "btn primary"; o.textContent = "열기";
+      o.onclick = async () => { closeDlg("dlgLib"); toast("불러오는 중…"); await archiveCurrent(); const l = await libGet(); const e = l.find(x => x.id === st.id); if(e) await applyState({...e}); };
+      const d = document.createElement("button"); d.className = "btn"; d.textContent = "삭제";
+      d.onclick = async () => { if(!confirm(`‘${titleOf(st)}’을(를) 보관함에서 지울까요?`)) return; await libPut((await libGet()).filter(x => x.id !== st.id)); li.remove(); };
+      li.append(o, d);
+    }
+    return li;
+  };
+  if(cur && (cur.score || cur.pages.length)) ul.append(row(cur, true));
+  list.forEach(e => ul.append(row(e, false)));
+  if(!list.length){ const li = document.createElement("li"); li.textContent = "아직 보관된 예전 악보가 없습니다. 예전에 만든 악보는 ‘백업 불러오기’로 넣을 수 있습니다."; ul.append(li); }
+  openDlg("dlgLib");
+}
 
 // ================= installed app (outside Claude): own key, plain downloads =================
 const STANDALONE = !window.claude?.use;
