@@ -842,7 +842,7 @@ addEventListener("resize", () => { clearTimeout(rT); rT = setTimeout(() => { con
 // joining neighbours whose names share a first word ("Piano RH", "Piano LH")
 function groupsOf(abc){
   const vs = voicesOf(abc).filter(v => v.id !== "_"); if(vs.length < 2) return [];
-  const ids = new Set(vs.map(v => v.id)), line = (abc.split(/^K:.*$/m)[0].match(/^%%(?:score|staves)\s+(.*)$/m) || [])[1];
+  const ids = new Set(vs.map(v => v.id)), line = (abc.match(/^%%(?:score|staves)\s+(.*)$/m) || [])[1];
   let groups = [];
   if(line){
     const re = /[{[(]([^}\])]*)[}\])]|([^\s{}[\]()|]+)/g; let m;
@@ -889,7 +889,7 @@ function makeParts(auto){
   if(active !== 0) switchDoc(0, true);
   const main = docs[0].score, groups = groupsOf(main);
   if(groups.length < 2){ if(auto && docs.length > 1){ docs = [docs[0]]; docStacks = [docStacks[0]]; buildDocTabs(); saveState(); } if(!auto) toast("나눌 파트가 없습니다. 보표가 하나뿐인 악보입니다."); return ""; }
-  const parts = groups.map((g, i) => { const name = groupName(main, g, i); return {name, score: extractVoices(main, g, name)}; });
+  const parts = groups.map((g, i) => { const name = groupName(main, g, i); return {name, score: extractVoices(main, g, name), link: g}; });
   docs = [docs[0], ...parts]; docStacks = [docStacks[0], ...parts.map(() => ({u: [], r: []}))];
   buildDocTabs(); saveState();
   return parts.map(p => p.name).join(", ");
@@ -907,6 +907,7 @@ function buildDocTabs(){
   docs.forEach((d, i) => {
     const t = document.createElement("div"); t.className = "doctab"; t.setAttribute("role", "tab"); t.setAttribute("aria-selected", i === active); t.tabIndex = 0;
     const lbl = document.createElement("span"); lbl.textContent = d.name; t.append(lbl);
+    if(i > 0){ t.title = d.link ? "전체 악보를 고치면 같이 바뀝니다" : "따로 고친 파트보 (전체 악보와 연결 안 됨)"; if(!d.link) lbl.textContent = d.name + " (따로)"; }
     t.onclick = e => { if(e.target.closest(".x")) return; switchDoc(i); };
     t.onkeydown = e => { if(e.key === "Enter") switchDoc(i); };
     if(i > 0){
@@ -927,6 +928,10 @@ function buildDocTabs(){
 // ================= document changes =================
 function commit(newAbc, newSel, msg){
   if(newAbc === score) return;
+  if(active > 0 && docs[active].link){
+    docs[active].link = null;
+    setTimeout(() => toast(`‘${docs[active]?.name}’ 파트보만 따로 고쳤습니다. 이제 이 파트보는 전체 악보를 고쳐도 따라 바뀌지 않습니다. 다시 맞추려면 파일 → 파트 나누기를 누르세요.`, {ms: 7000}), 1600);
+  }
   undoStack.push({abc: score, sel: sel?.start}); if(undoStack.length > 300) undoStack.shift();
   redoStack = [];
   score = newAbc; isExample = false;
@@ -934,7 +939,30 @@ function commit(newAbc, newSel, msg){
   docChanged();
   if(msg) toast(msg);
 }
-function docChanged(){ docs[active].score = score; voices = voicesOf(score); buildPartSel(); buildDocTabs(); render(); updateRhythm(); saveState(); }
+// parts made by 'split' follow the full score: any change there is copied into them
+function syncParts(){
+  if(active !== 0 || docs.length < 2) return;
+  const main = docs[0].score, ids = new Set(voicesOf(main).map(v => v.id));
+  docs.forEach((d, i) => {
+    if(!i || !Array.isArray(d.link) || !d.link.length) return;
+    if(!d.link.every(id => ids.has(id))) return;
+    let next; try{ next = extractVoices(main, d.link, d.name); }catch(e){ return; }
+    if(next && next !== d.score){ d.score = next; docStacks[i] = {u: [], r: []}; }
+  });
+}
+// parts saved before linking existed: link them again by their name
+function linkOldParts(){
+  if(docs.length < 2) return;
+  const main = docs[0].score, groups = groupsOf(main);
+  docs.forEach((d, i) => {
+    if(!i || d.link) return;
+    const has = voicesOf(d.score).map(v => v.id).filter(id => id !== "_");
+    let k = has.length ? groups.findIndex(g => has.every(id => g.includes(id))) : -1;   // the group holding this part's voices
+    if(k < 0) k = groups.findIndex((g, j) => groupName(main, g, j) === d.name);
+    if(k >= 0) d.link = groups[k];
+  });
+}
+function docChanged(){ docs[active].score = score; syncParts(); voices = voicesOf(score); buildPartSel(); buildDocTabs(); render(); updateRhythm(); saveState(); }
 function undoRedo(isUndo){
   const from = isUndo ? undoStack : redoStack, to = isUndo ? redoStack : undoStack;
   const u = from.pop(); if(!u){ toast(isUndo ? "되돌릴 것이 없습니다." : "다시 실행할 것이 없습니다."); return; }
@@ -1964,7 +1992,7 @@ function stateObj(){
   docs[active].score = score;
   if(!curId) curId = newId();
   return {v: 3, id: curId, updatedAt: Date.now(), score: isExample ? null : docs[0].score, active,
-    docs: isExample ? null : docs.map(d => ({name: d.name, score: d.score})), pages: uploads.map(u => ({name: u.name, abc: u.abc || null}))};
+    docs: isExample ? null : docs.map(d => ({name: d.name, score: d.score, link: d.link || null})), pages: uploads.map(u => ({name: u.name, abc: u.abc || null}))};
 }
 function canSave(){ return restored && (!isExample || uploads.length); }
 function writeState(){
@@ -2015,7 +2043,8 @@ async function restoreAll(){
   drawThumbs(); setReadLabel();
   const sc = st.v === 3 ? st.score : upgradeOld(st);
   if(sc){
-    docs = Array.isArray(st.docs) && st.docs.length ? st.docs.map(d => ({name: d.name, score: d.score})) : [{name: "전체 악보", score: sc}];
+    docs = Array.isArray(st.docs) && st.docs.length ? st.docs.map(d => ({name: d.name, score: d.score, link: d.link || null})) : [{name: "전체 악보", score: sc}];
+    linkOldParts();
     docStacks = docs.map(() => ({u: [], r: []}));
     active = Math.min(Math.max(0, st.active | 0), docs.length - 1);
     score = docs[active].score; undoStack = docStacks[active].u; redoStack = docStacks[active].r;
