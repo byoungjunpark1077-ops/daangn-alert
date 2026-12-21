@@ -32,7 +32,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   S.catMemo = S.catMemo || {};
   // 예전에 '신한카드 지출'로 잘못 들어간 카드값 납부(통장 출금)를 이체로 바로잡는다
   for (const x of S.entries) {
-    if (x.manual || x.dupOf != null || x.kind !== 'EXPENSE' || x.instType !== 'CARD' || !x.raw || x.kindSet) continue;
+    if (x.manual || x.dupOf != null || x.kind !== 'EXPENSE' || !['CARD', 'BANK'].includes(x.instType) || !x.raw || x.kindSet || x.catSet) continue;
     const q = C.parse(x.raw, '');
     if (!q || !q.cardBill || q.amount !== x.amount) continue;
     Object.assign(x, { institution: q.institution, instType: q.instType, balance: q.balance, kind: 'TRANSFER', category: '이체',
@@ -811,7 +811,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.38';
+  const APP_VERSION = '1.39';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -1088,6 +1088,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
       const amount = parseInt(form.amount.value.replace(/\D/g, ''), 10);
       if (!amount) { toast('금액을 확인하세요'); return false; }
       const kind = val('kind') || e.kind;
+      if (kind !== e.kind) e.kindSet = true;
       if (e.kind === 'TRANSFER' && kind !== 'TRANSFER' && e.pairId != null) unpair(e.id);
       const before = e.category, beforeCp = e.counterparty;
       if (form.instn) {
