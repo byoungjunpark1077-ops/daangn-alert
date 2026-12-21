@@ -183,7 +183,9 @@
 
     // 보낸 곳이 '신한 슈퍼SOL'(은행)이어도 내용에 '신한카드'가 있으면 카드로
     const iS = findInstitution(sender), iT = findInstitution(text);
-    let i = (iS && iT && CARD_OF[iS.name] === iT.name) ? iT : (iS || iT);
+    // 통장 입출금 알림('3,749,714원 신한카드 입출금(6373) … 잔액')에 카드 이름이 있으면 카드값을 낸 것: 은행 쪽으로 둔다
+    const bankFmt = balance != null && /잔액|입출금/.test(text) && !CARD_WORDS.test(full);
+    let i = (iS && iT && CARD_OF[iS.name] === iT.name && !bankFmt) ? iT : (iS || iT);
     // '[광주은행] 광주상생카드 승인…'처럼 은행 이름이 같이 와도 상생카드로 본다
     // (통장 입출금 알림에 '상생카드충전'이라고만 적힌 건 통장 쪽이라 그대로 둔다)
     // 체크카드는 통장에서 바로 나가고(캐시백은 나중에 통장으로), 선불카드는 미리 넣어 둔 돈에서 나간다
@@ -208,6 +210,9 @@
       counterparty: counterparty(text) || (d.dir === IN && /캐시백/.test(text) ? '캐시백' : ''), balance, accountHint: hint, isCancel: d.cancel,
     };
     if (foreign) r.foreign = foreign;
+    // 통장에서 카드사로 나간 돈 = 카드값 납부 (카드로 쓴 돈은 이미 지출로 들어가 있으니 지출로 또 세지 않는다)
+    if (type === BANK && d.dir === OUT && bankFmt && INSTITUTIONS.some(x => x.type === CARD && x.aliases.some(a => text.includes(a))))
+      r.cardBill = true;
     if (type === CARD) { const n = installmentOf(text); if (n) r.installment = n; }
     if (d.hint) r.dirHint = d.hint;
     // 온누리 앱으로 '일반결제'(연결한 카드로 결제)면 상품권 할인이 없고, 카드 알림도 따로 온다

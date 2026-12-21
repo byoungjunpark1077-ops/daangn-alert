@@ -30,6 +30,14 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
     S.settings.token = Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
   }
   S.catMemo = S.catMemo || {};
+  // 예전에 '신한카드 지출'로 잘못 들어간 카드값 납부(통장 출금)를 이체로 바로잡는다
+  for (const x of S.entries) {
+    if (x.manual || x.dupOf != null || x.kind !== 'EXPENSE' || x.instType !== 'CARD' || !x.raw || x.kindSet) continue;
+    const q = C.parse(x.raw, '');
+    if (!q || !q.cardBill || q.amount !== x.amount) continue;
+    Object.assign(x, { institution: q.institution, instType: q.instType, balance: q.balance, kind: 'TRANSFER', category: '이체',
+      counterparty: x.counterparty || q.counterparty, memo: x.memo || '카드값 납부 (카드로 쓴 돈은 이미 지출로 들어가 있어요)' });
+  }
 
   // 내가 고친 카테고리를 기억해서, 같은 가게가 다시 나오면 그대로 쓴다.
   const norm = s => String(s || '').replace(/\s+/g, '').toUpperCase();
@@ -271,12 +279,14 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
     const partner = C.findTransferPartner(nt, nearby, S.settings.myName);
     const self = !partner && C.isSelfTransfer(nt, S.settings.myName);
     const topUp = !partner && !self && C.isTopUp(nt, raw);
-    const kind = (partner || self || topUp) ? 'TRANSFER' : C.defaultKind(p.direction, p.isCancel);
+    const bill = !partner && p.cardBill;
+    const kind = (partner || self || topUp || bill) ? 'TRANSFER' : C.defaultKind(p.direction, p.isCancel);
     const e = makeEntry(p, time, raw, kind);
     S.entries.push(e);
     if (partner) { pair(e.id, partner.id); return '이체 (짝 있음)'; }
     if (topUp) { e.memo = e.memo || '충전 (쓴 돈은 결제 알림으로 따로 들어와요)'; learnRate(e); return '이체 (충전)'; }
     if (self) return '이체 (내 이름)';
+    if (bill) { e.memo = e.memo || '카드값 납부 (카드로 쓴 돈은 이미 지출로 들어가 있어요)'; return '이체 (카드값 납부)'; }
     return `${KIND_LABEL[kind]} ${won(p.amount)}`;
   }
 
@@ -801,7 +811,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.37';
+  const APP_VERSION = '1.38';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>

@@ -320,3 +320,17 @@ test('삼성 월렛 안드로이드 알림 (₩ 금액)', () => {
   assert.equal(p.amount, 18600); assert.equal(p.direction, 'OUT'); assert.equal(p.instType, 'WALLET');
   assert.match(p.counterparty, /바리에프엔비/);
 });
+
+test('통장에서 카드값 납부 (신한카드 입출금) → 은행 출금, 카드값 표시', () => {
+  for (const [t, snd] of [['출금 3,749,714원 신한카드 입출금(6373)\n12.21 18:02 잔액  3,608,208원', '신한 슈퍼SOL'],
+                          ['신한 슈퍼SOL\n출금 3,749,714원 신한카드 입출금(6373) 12.21 18:02 잔액  3,608,208원', '']]) {
+    const r = C.parse(t, snd);
+    assert.equal(r.amount, 3749714); assert.equal(r.direction, 'OUT');
+    assert.equal(r.institution, '신한은행'); assert.equal(r.instType, 'BANK'); assert.equal(r.cardBill, true);
+    assert.equal(r.balance, 3608208);
+  }
+  // 슈퍼SOL로 온 카드 승인은 그대로 카드
+  const c = C.parse('[신한카드(0099)승인] 박*준 - 승인금액: 18,600원(일시불) 누적 1,000,000원', '신한 슈퍼SOL');
+  assert.equal(c.instType, 'CARD'); assert.ok(!c.cardBill);
+});
+
