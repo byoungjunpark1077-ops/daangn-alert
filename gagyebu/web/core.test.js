@@ -314,3 +314,9 @@ test('온누리 일반결제(카드로 결제)는 할인 없음 표시, 카드 �
   assert.ok(C.findDuplicate(Object.assign({ id: 2, time: 5000 }, a), [Object.assign({ id: 1, time: 0 }, b)]));
   assert.equal(C.parse('박병준님, 땡겨요에서 24,000원이 결제되었어요.', '온누리상품권').generalPay, undefined);
 });
+
+test('삼성 월렛 안드로이드 알림 (₩ 금액)', () => {
+  const p = C.parse('₩18,600 결제 완료 주식회사 바리에프엔비(양인제과지점)', '삼성 월렛');
+  assert.equal(p.amount, 18600); assert.equal(p.direction, 'OUT'); assert.equal(p.instType, 'WALLET');
+  assert.match(p.counterparty, /바리에프엔비/);
+});

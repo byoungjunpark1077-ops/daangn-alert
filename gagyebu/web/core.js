@@ -99,6 +99,8 @@
   const ACCOUNT_NO = /[\d*]*\*[\d*]+|\d{2,}-[\d*]{2,}(?:-[\d*]+)*/g;
   const AMOUNT_WON = new RegExp(`(${NUM})\\s*원`, 'g');
   const AMOUNT_KRW = new RegExp(`KRW\\s*(${NUM})`, 'g');
+  // '₩18,600 결제 완료'(삼성 월렛). 결제·승인 같은 말이 없는 '가맹점 ₩7,600'(애플페이 지갑)은 읽지 않는다
+  const AMOUNT_WON_SIGN = new RegExp(`[₩￦]\\s*(${NUM})`, 'g');
   const AMOUNT_AFTER_WORD = /(?:입금|출금|이체|승인|결제|송금|금액)\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d{3,})/;
   const SENT_TO_ME = /님(?:이|께서)[^\n]{0,25}?(보냈|송금|이체)/;
   const IN_WORDS = /받았|받기\s*완료|들어왔|환불|충전|캐시백|이자\s*지급/;
@@ -169,7 +171,8 @@
     for (const r of DATE_TIME) work = work.replace(r, ' ');
     work = work.replace(HINT_PAREN, ' ').replace(ACCOUNT_NO, ' ');
 
-    const am = firstMatch(AMOUNT_WON, work) || firstMatch(AMOUNT_KRW, work) || AMOUNT_AFTER_WORD.exec(work);
+    const am = firstMatch(AMOUNT_WON, work) || firstMatch(AMOUNT_KRW, work) || AMOUNT_AFTER_WORD.exec(work) ||
+      (/결제|승인|취소|환불|입금|출금/.test(work) ? firstMatch(AMOUNT_WON_SIGN, work) : null);
     let amount = am ? toMoney(am[1]) : null;
     let foreign = null;
     if ((!amount || amount <= 0) && fx && fx.value > 0) {
@@ -255,7 +258,7 @@
     if (fx) work = work.replace(fx.match, ' ');
     work = work.replace(/([가-힣]+)\(([A-Za-z]+)\)(\d+)/g, '$2$3').replace(COUNTRY, ' ');
     for (const r of DATE_TIME) work = work.replace(r, ' ');
-    work = work.replace(HINT_PAREN, ' ').replace(ACCOUNT_NO, ' ').replace(AMOUNT_WON, ' ').replace(AMOUNT_KRW, ' ');
+    work = work.replace(HINT_PAREN, ' ').replace(ACCOUNT_NO, ' ').replace(AMOUNT_WON, ' ').replace(AMOUNT_KRW, ' ').replace(AMOUNT_WON_SIGN, ' ');
     work = work.replace(/\[[^\]]*]/g, ' ');
     for (const a of ALL_ALIASES) work = work.split(a).join(' ');
     // 대소문자 무시 제거 (kakaopay 등)

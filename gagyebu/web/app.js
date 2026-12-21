@@ -516,7 +516,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
           : (e.counterparty || e.institution);
         const t = new Date(e.time);
         const sub = [
-          (e.kind !== 'TRANSFER' || !partner) ? e.institution : null,
+          (e.kind !== 'TRANSFER' || !partner) ? payInst(e) : null,
           `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`,
           e.category,
           (ii => ii && !ii.cancelled ? `${ii.n}개월 할부 · 전체 ${won(e.amount)}` : null)(instInfo(e)),
@@ -595,6 +595,11 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
 
   // ---------- 카드 ----------
   // 카드 결제 = 카드 문자로 들어온 내역 (체크카드 승인과 통장 출금이 합쳐진 경우도 카드로 셈)
+  // 삼성페이·온누리 알림이 먼저 와서 대표가 됐어도, 같이 합쳐진 카드가 있으면 '신한카드(삼성페이)'로 보여 준다
+  function payInst(e) {
+    const c = cardTx(e);
+    return c && c !== e ? `${c.institution}(${e.institution})` : e.institution;
+  }
   function cardTx(e) {
     if (e.dupOf != null) return null;
     if (e.instType === 'CARD') return e;
@@ -749,7 +754,8 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   function renderStats() {
     const exp = S.entries.filter(e => e.dupOf == null && e.kind === 'EXPENSE');
     const group = key => {
-      const m = {}; exp.forEach(e => { const v = spendIn(e, month.y, month.m); if (v) m[e[key]] = (m[e[key]] || 0) + v; });
+      const m = {}; exp.forEach(e => { const v = spendIn(e, month.y, month.m); if (!v) return;
+        const k = key === 'institution' ? ((cardTx(e) || e).institution) : e[key]; m[k] = (m[k] || 0) + v; });
       return Object.entries(m).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
     };
     const cats = group('category'), insts = group('institution');
@@ -795,7 +801,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.36';
+  const APP_VERSION = '1.37';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
