@@ -20,7 +20,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
 
   // ---------- 저장 ----------
   function blank() {
-    return { entries: [], nextId: 1, lastRow: 0, seen: {}, logs: [], catMemo: {}, settings: { myName: '', url: '', token: '', cycleDay: 8, onnuriRate: 10, sangsaengRate: 7 } };
+    return { entries: [], nextId: 1, lastRow: 0, seen: {}, logs: [], catMemo: {}, settings: { myName: '', url: '', token: '', cycleDay: 8, onnuriRate: 10, sangsaengRate: 7, accounts: [] } };
   }
   let S;
   try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = blank(); }
@@ -195,7 +195,9 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
     }
     const p = C.parse(text, sender);
     let result = '인식 안 됨';
-    if (p) result = addParsed(p, time, (sender ? sender + '\n' : '') + text);
+    const raw = (sender ? sender + '\n' : '') + text;
+    if (p && otherAccount(p.instType, raw)) result = `다른 통장(${C.acctTail(raw)}) → 안 적음`;
+    else if (p) result = addParsed(p, time, raw);
     S.logs.unshift({ time, sender, text, result });
     if (S.logs.length > 300) S.logs.length = 300;
     return result;
@@ -250,6 +252,25 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
     if (prev && prev.balance + p.amount === p.balance) return Object.assign({}, p, { direction: 'IN' });
     if (p.dirHint) return Object.assign({}, p, { direction: p.dirHint });
     return Object.assign({}, p, { direction: 'OUT', dirGuess: true });
+  }
+
+  // 고른 통장(끝 4자리)만 적는다. 고른 게 없으면 다 적는다. 카드 알림은 끝자리가 없어서 그대로 적는다
+  function otherAccount(instType, raw) {
+    const list = S.settings.accounts || [];
+    if (!list.length || instType !== 'BANK') return false;
+    const t = C.acctTail(raw);
+    return !!t && !list.includes(t);
+  }
+  function dropOtherAccounts() {
+    const out = S.entries.filter(e => !e.manual && otherAccount(e.instType, e.raw));
+    for (const e of out) remove(e.id);
+    return out.length;
+  }
+  function seenAccounts() {
+    const m = {};
+    for (const e of S.entries) if (e.instType === 'BANK') { const t = C.acctTail(e.raw); if (t) m[t] = (m[t] || 0) + 1; }
+    for (const t of S.settings.accounts || []) m[t] = m[t] || 0;
+    return Object.keys(m).sort((a, b) => m[b] - m[a]).map(t => [t, m[t]]);
   }
 
   function addParsed(p, time, raw) {
@@ -401,6 +422,13 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   let tab = localStorage.getItem(TAB_KEY) || 'card';
   if (!['card', 'bank', 'list', 'stats', 'settings'].includes(tab)) tab = 'card';
   let month = (() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; })();
+  function setAccounts(list) {
+    S.settings.accounts = list;
+    const n = dropOtherAccounts();
+    save(); render();
+    toast(n ? `다른 통장 내역 ${n}개를 뺐어요` : list.length ? '저장했어요' : '모든 통장을 적어요');
+  }
+
   function cycleDay() { return Math.min(28, Math.max(1, Number(S.settings.cycleDay) || 1)); }
   // 카드 결제 기간: 매달 cycleDay일 ~ 다음 달 (cycleDay-1)일. 오늘이 들어 있는 기간에서 시작
   let cycle = (() => {
@@ -811,7 +839,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.39';
+  const APP_VERSION = '1.40';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -820,7 +848,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   const group = (title, rows) => `${title ? `<div class="gtitle">${title}</div>` : ''}<div class="group">${rows.join('')}</div>`;
 
   const SUBS = {
-    name: '내 이름', cycle: '카드 결제기간', cats: '카테고리', onnuri: '상품권 · 지역화폐 할인율',
+    name: '내 이름', accounts: '가계부에 적을 통장', cycle: '카드 결제기간', cats: '카테고리', onnuri: '상품권 · 지역화폐 할인율',
     push: '카드 결제 알림', sheet: '구글 시트 연결', shortcut: IS_ANDROID ? '알림 자동 기록 (안드로이드)' : '단축어 자동화 만들기', home: '홈 화면에 추가',
     native: '은행·카드 알림 읽기', apk: '안드로이드 앱 받기', capture: '캡처로 넣기', sample: '문자 붙여넣기 · 인식 시험', backup: '백업 · 내보내기', logs: '최근 받은 알림',
   };
@@ -840,6 +868,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
         <span class="chev">›</span></button>
       ${group('기본', [
         row('name', '👤', '#5B8DEF', '내 이름', st.myName || '없음'),
+        row('accounts', '🏦', '#2F6FED', '가계부에 적을 통장', (st.accounts || []).length ? st.accounts.map(t => '끝 ' + t).join(', ') : '모든 통장'),
         row('cycle', '📅', '#E5534B', '카드 결제기간', `매달 ${cycleDay()}일부터`),
         row('cats', '🏷️', '#F2A33A', '카테고리', `${catNames('EXPENSE').length + catNames('INCOME').length}개`),
         row('onnuri', '🎟️', '#E8743B', '상품권 · 지역화폐 할인율', `${rateVal('onnuriRate')}% · ${rateVal('sangsaengRate')}%`),
@@ -869,6 +898,16 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
     switch (k) {
       case 'name': return `<div class="group pad"><input id="myName" placeholder="예: 홍길동" value="${esc(st.myName)}"></div>
         <div class="foot">은행 입금 알림에 보낸 사람이 내 이름이면 수입이 아니라 <b>이체</b>(내 계좌끼리 옮긴 돈)로 넣어요.</div>`;
+      case 'accounts': {
+        const list = st.accounts || [];
+        const rows = seenAccounts().map(([t, n]) => `<label class="row2"><span>끝자리 <b>${t}</b>${n ? ` <span class="s">(${n}개)</span>` : ''}</span>
+          <input type="checkbox" class="acctck" value="${t}" ${list.includes(t) ? 'checked' : ''}></label>`).join('');
+        return `<div class="group pad">${rows || '<div class="s">아직 통장 알림이 없어요</div>'}
+          <div class="row2"><input id="acctIn" inputmode="numeric" maxlength="4" placeholder="끝 4자리 직접 넣기"><button class="btn line" data-acctadd>추가</button></div></div>
+        <div class="foot">은행 입출금 알림의 <b>계좌 끝 4자리</b>를 보고, 체크한 통장 것만 가계부에 적어요. 다른 통장 알림은 안 적고, 이미 들어간 것도 빠져요.<br>
+        아무것도 체크 안 하면 모든 통장을 적어요. 카드 결제 알림은 상관없이 적어요.<br>
+        광주은행 통장도 적으려면 그 통장 끝 4자리도 체크하세요.</div>`;
+      }
       case 'cycle': return `<div class="group pad"><div class="row2"><span>매달 시작일</span>
           <span><input id="cycleDay" type="number" inputmode="numeric" min="1" max="28" value="${cycleDay()}" class="num"> 일</span></div></div>
         <div class="foot">카드 탭과 카드 알림의 누적은 매달 이 날부터 다음 달 전날까지예요. (예: 8 → 8일 ~ 다음 달 7일)</div>`;
@@ -1292,6 +1331,11 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
     const subBtn = t.closest('[data-sub]');
     if (subBtn) { setSub = subBtn.dataset.sub; render(); window.scrollTo(0, 0); return; }
     if (t.closest('[data-back]')) { setSub = null; render(); window.scrollTo(0, 0); return; }
+    if (t.closest('[data-acctadd]')) {
+      const v = ($('#acctIn').value || '').replace(/\D/g, '');
+      if (v.length !== 4) { toast('끝 4자리 숫자를 넣어 주세요'); return; }
+      setAccounts([...new Set([...(S.settings.accounts || []), v])]); return;
+    }
     const ck = t.closest('[data-catkind]');
     if (ck) { catKind = ck.dataset.catkind; render(); return; }
     const cd = t.closest('[data-catdel]');
@@ -1357,6 +1401,10 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   });
 
   document.addEventListener('change', ev => {
+    if (ev.target.matches && ev.target.matches('.acctck')) {
+      const v = ev.target.value, cur = S.settings.accounts || [];
+      setAccounts(ev.target.checked ? [...new Set([...cur, v])] : cur.filter(x => x !== v)); return;
+    }
     if (ev.target.matches && ev.target.matches('.capfile')) { const f = [...ev.target.files]; ev.target.value = ''; captureFromFiles(f); }
   });
 

@@ -334,3 +334,12 @@ test('통장에서 카드값 납부 (신한카드 입출금) → 은행 출금, 
   assert.equal(c.instType, 'CARD'); assert.ok(!c.cardBill);
 });
 
+
+test('통장 끝 4자리 읽기', () => {
+  assert.equal(C.acctTail('출금 233,066원 박병준 입출금(7941)\n12.23 09:31 잔액  0원'), '7941');
+  assert.equal(C.acctTail('[Web발신]\n[신한은행]12/23 09:31\n110-***-687941\n출금 233,066'), '7941');
+  assert.equal(C.acctTail('[Web발신]\n[신한은행]12/23 09:31 110-322-766373 입금 1,000'), '6373');
+  assert.equal(C.acctTail('입금 1원 카카오'), null);
+  const r = C.parse('출금 233,066원 박병준 입출금(7941)\n12.23 09:31 잔액  0원', '신한 슈퍼SOL');
+  assert.equal(r.instType, 'BANK');
+});

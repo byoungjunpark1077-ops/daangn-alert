@@ -151,6 +151,15 @@
     return /web발신/i.test(text) || !!findInstitution(sender || '') || !!findInstitution(text);
   }
 
+  // 통장 끝 4자리: '입출금(7941)' 또는 문자 '110-***-687941' → '7941'
+  function acctTail(text) {
+    const t = String(text || '');
+    const m = /\((\d{4})\)/.exec(t);
+    if (m) return m[1];
+    const n = /\d{2,3}-[\d*]{2,}-[\d*]*?(\d{4})(?!\d)/.exec(t);
+    return n ? n[1] : null;
+  }
+
   function parse(text, sender) {
     sender = sender || '';
     if (!isFinanceText(sender, text)) return null;
@@ -529,7 +538,7 @@
 
   const api = {
     IN, OUT, BANK, CARD, PAY, WALLET, UNKNOWN, KIND, EXPENSE_CATS, INCOME_CATS, installmentOf, parseCapture,
-    parse, counterparty, findInstitution, isDuplicate, findDuplicate, isTransferPair,
+    parse, acctTail, counterparty, findInstitution, isDuplicate, findDuplicate, isTransferPair,
     findTransferPartner, isSelfTransfer, isTopUp, defaultKind, guessCategory, TRANSFER_WINDOW_MS,
   };
   root.GagyebuCore = api;
