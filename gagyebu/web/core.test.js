@@ -343,3 +343,10 @@ test('통장 끝 4자리 읽기', () => {
   const r = C.parse('출금 233,066원 박병준 입출금(7941)\n12.23 09:31 잔액  0원', '신한 슈퍼SOL');
   assert.equal(r.instType, 'BANK');
 });
+
+test('신한카드 SOL페이 정기결제: 회원님의 아파트 관리비', () => {
+  const r = C.parse('[신한카드]\n신한카드(0099)승인 회원님의 아파트 관리비 131,930원이 정상 승인되었습니다.', '신한 SOL페이');
+  assert.equal(r.amount, 131930); assert.equal(r.instType, 'CARD'); assert.equal(r.institution, '신한카드');
+  assert.equal(r.counterparty, '아파트 관리비');
+  assert.equal(C.guessCategory(r.counterparty, 'EXPENSE', r.institution), '주거·통신');
+});

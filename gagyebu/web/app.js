@@ -30,6 +30,12 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
     S.settings.token = Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
   }
   S.catMemo = S.catMemo || {};
+  // '회원님의 아파트 관리비 …' 알림에서 상대방이 '회원'으로 잘못 들어간 것 바로잡기
+  for (const x of S.entries) {
+    if (x.manual || x.counterparty !== '회원' || !x.raw) continue;
+    const cp = C.counterparty(x.raw.replace(/^[^\n]*\n/, ''));
+    if (cp && cp !== '회원') { x.counterparty = cp; if (!x.catSet && x.kind === 'EXPENSE') x.category = C.guessCategory(cp, 'EXPENSE', x.institution); }
+  }
   // 예전에 '신한카드 지출'로 잘못 들어간 카드값 납부(통장 출금)를 이체로 바로잡는다
   for (const x of S.entries) {
     if (x.manual || x.dupOf != null || x.kind !== 'EXPENSE' || !['CARD', 'BANK'].includes(x.instType) || !x.raw || x.kindSet || x.catSet) continue;
@@ -839,7 +845,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.40';
+  const APP_VERSION = '1.41';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>

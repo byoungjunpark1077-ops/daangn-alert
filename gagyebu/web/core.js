@@ -258,6 +258,8 @@
       const v = lm[1].replace(/\s*(\.\.\.|…)\s*$/, '').replace(/\s+/g, ' ').trim().slice(0, 30);
       if (v) return v;
     }
+    const mb = /회원님의\s+([^\n]+?)\s*\d[\d,]*원/.exec(body);   // '회원님의 아파트 관리비 131,930원이 정상 승인'
+    if (mb && mb[1].trim()) return mb[1].trim().slice(0, 30);
     const pa = /([가-힣A-Za-z0-9&]+)에서\s*\d[\d,]*원/.exec(body);   // '땡겨요에서 24,000원이 결제'
     if (pa && !isInstitutionName(pa[1])) return pa[1];
     const ch = /([가-힣A-Za-z0-9]+)에\s*\d[\d,]*원이?\s*충전/.exec(body);   // '디지털온누리상품권에 10,000원이 충전'
