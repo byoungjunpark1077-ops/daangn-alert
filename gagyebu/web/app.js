@@ -202,7 +202,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
       return '캡처';
     }
     const p = C.parse(text, sender);
-    let result = '인식 안 됨';
+    let result = /\d/.test(text) ? '인식 안 됨' : '금액 없음 (무시)';
     const raw = (sender ? sender + '\n' : '') + text;
     if (p && otherAccount(p.instType, raw)) result = `다른 통장(${C.acctTail(raw)}) → 안 적음`;
     else if (p) result = addParsed(p, time, raw);
@@ -847,7 +847,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.43';
+  const APP_VERSION = '1.44';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
