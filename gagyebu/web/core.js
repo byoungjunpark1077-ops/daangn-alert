@@ -395,6 +395,13 @@
     if (fi && fi.type !== PAY && fi.name.replace(/카드|은행/, '').length >= t.replace(/카드|은행|\s/g, '').length) return '';
     return t;
   }
+  // 직접 넣은 결제 수단 이름 '신한', '비씨', '하나' → '신한카드', 'BC카드', '하나카드'
+  function cardName(t) {
+    t = String(t || '').replace(/\s+/g, '');
+    if (t.length < 2 || /체크/.test(t)) return null;
+    for (const x of INSTITUTIONS) if (x.type === CARD && [x.name, ...x.aliases].some(a => a.replace(/\s+/g, '') === t || a.startsWith(t))) return x.name;
+    return null;
+  }
   function capInst(lines) {
     // 화면 제목 쪽(첫 금액 바로 위 가게 이름 줄은 빼고)에 있는 이름만 결제 수단으로 본다
     const first = lines.findIndex(l => { const m = CAP_AMT.exec(l); return m && (m[2] || /,/.test(m[1])); });
@@ -540,7 +547,7 @@
 
   const api = {
     IN, OUT, BANK, CARD, PAY, WALLET, UNKNOWN, KIND, EXPENSE_CATS, INCOME_CATS, installmentOf, parseCapture,
-    parse, acctTail, counterparty, findInstitution, isDuplicate, findDuplicate, isTransferPair,
+    parse, acctTail, cardName, counterparty, findInstitution, isDuplicate, findDuplicate, isTransferPair,
     findTransferPartner, isSelfTransfer, isTopUp, defaultKind, guessCategory, TRANSFER_WINDOW_MS,
   };
   root.GagyebuCore = api;

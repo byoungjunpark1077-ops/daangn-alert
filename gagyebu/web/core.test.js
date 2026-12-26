@@ -356,3 +356,9 @@ test('하나Pay 결제 알림 (누적이용금액)', () => {
   assert.equal(r.amount, 40000); assert.equal(r.institution, '하나카드'); assert.equal(r.instType, 'CARD');
   assert.equal(r.counterparty, '주식회사 대창석유운암주유소');
 });
+
+test('직접 넣은 카드 이름 정리', () => {
+  assert.equal(C.cardName('신한'), '신한카드'); assert.equal(C.cardName('비씨'), 'BC카드');
+  assert.equal(C.cardName('하나'), '하나카드'); assert.equal(C.cardName('현금'), null);
+  assert.equal(C.cardName('신한체크'), null); assert.equal(C.cardName('카드'), null);
+});

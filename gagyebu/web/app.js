@@ -30,6 +30,8 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
     S.settings.token = Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
   }
   S.catMemo = S.catMemo || {};
+  // 직접 넣은 카드 이름이 '신한', '비씨'처럼 짧으면 카드 탭에서 따로 묶이니 정식 이름으로
+  for (const x of S.entries) if (x.manual && x.instType === 'CARD') { const nm = C.cardName(x.institution); if (nm && nm !== x.institution) x.institution = nm; }
   // '회원님의 아파트 관리비 …' 알림에서 상대방이 '회원'으로 잘못 들어간 것 바로잡기
   for (const x of S.entries) {
     if (x.manual || x.counterparty !== '회원' || !x.raw) continue;
@@ -845,7 +847,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.42';
+  const APP_VERSION = '1.43';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -1160,6 +1162,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
 
   function addManual({ time, amount, cp, inst, n, kind, category, memo }) {
     kind = kind || 'EXPENSE';
+    if (kind === 'EXPENSE' && C.cardName(inst)) inst = C.cardName(inst);
     const isCard = kind === 'EXPENSE' && (n >= 2 || /카드/.test(inst));
     const e = {
       id: S.nextId++, time, amount, direction: kind === 'INCOME' ? 'IN' : 'OUT',
