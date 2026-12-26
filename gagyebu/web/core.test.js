@@ -350,3 +350,9 @@ test('신한카드 SOL페이 정기결제: 회원님의 아파트 관리비', ()
   assert.equal(r.counterparty, '아파트 관리비');
   assert.equal(C.guessCategory(r.counterparty, 'EXPENSE', r.institution), '주거·통신');
 });
+
+test('하나Pay 결제 알림 (누적이용금액)', () => {
+  const r = C.parse('(결제) 40,000원 (주)대창석유운암주유소 / 신용(일시불,7*1*) / 12.26 09:07 / 누적이용금액 427,300원', '하나Pay');
+  assert.equal(r.amount, 40000); assert.equal(r.institution, '하나카드'); assert.equal(r.instType, 'CARD');
+  assert.equal(r.counterparty, '주식회사 대창석유운암주유소');
+});
