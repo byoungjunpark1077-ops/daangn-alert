@@ -866,7 +866,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.45';
+  const APP_VERSION = '1.46';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -1467,7 +1467,15 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
     if (ev.target.id !== 'addSample') return;
     const text = $('#sample').value.trim();
     const now = Date.now();
-    const r = ingest(text, '', now, 'paste:' + now);
+    // 글에 '12.26 09:07'처럼 날짜·시각이 있으면 그 시각으로 넣는다
+    let time = now;
+    const m = /(\d{1,2})[./](\d{1,2})\.?\s+(\d{1,2}):(\d{2})/.exec(text);
+    if (m) {
+      const d = new Date(new Date(now).getFullYear(), +m[1] - 1, +m[2], +m[3], +m[4]);
+      if (d.getTime() > now + 86400000) d.setFullYear(d.getFullYear() - 1);
+      if (!isNaN(d)) time = d.getTime();
+    }
+    const r = ingest(text, '', time, 'paste:' + now);
     save(); toast('→ ' + r); tab = 'list'; render();
   });
 
