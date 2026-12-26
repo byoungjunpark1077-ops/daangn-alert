@@ -813,9 +813,28 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
 
   // 안드로이드: MacroDroid 앱이 은행·카드 앱 알림과 은행 문자를 시트로 보낸다 (시트 코드는 그대로)
   function androidAuto(st) {
-    return `<div class="gtitle">복사해서 쓰는 값</div>
-      <div class="group pad"><div class="sub">시트 주소</div>${copyBox('cUrl', st.url || '(구글 시트 연결을 먼저 하세요)')}
-        <div class="sub">토큰</div>${copyBox('cTok', st.token)}</div>
+    const body = `{"token": "${st.token}", "text": title ++ " " ++ msg, "sender": pkg}`;
+    const filt = 'matches(pkg, ".*(shinhan|shcard|hana|spay|onnuri|komsco).*") || (matches(pkg, ".*messag.*") && matches(msg, "(?s).*광주은행.*"))';
+    return `<div class="gtitle">Automate (무료) · 복사해서 쓰는 값</div>
+      <div class="group pad"><div class="sub">ⓐ 시트 주소</div>${copyBox('cUrl', st.url || '(구글 시트 연결을 먼저 하세요)')}
+        <div class="sub">ⓑ 거를 조건</div>${copyBox('cFilt', filt)}
+        <div class="sub">ⓒ 보낼 내용</div>${copyBox('cBody', body)}</div>
+      <div class="group pad"><ol class="steps">
+        <li>Automate → <b>＋</b>(새 흐름). <b>Flow beginning</b> 블록이 이미 있어요</li>
+        <li>블록 추가 → <b>Notification posted?</b> (알림 게시됨?)
+          <br>Package는 <b>비워 두기</b>, Proceed는 <b>When changed</b>
+          <br>아래 출력 칸에 <b>Package</b> = <code>pkg</code>, <b>Title</b> = <code>title</code>, <b>Message</b> = <code>msg</code> (변수 이름 그대로 적기)</li>
+        <li>블록 추가 → <b>Expression true?</b> (식 참?) → Expression에 ⓑ 붙여넣기</li>
+        <li>블록 추가 → <b>HTTP request</b>
+          <br>Request URL: ⓐ 붙여넣기 · Request method: <b>POST</b>
+          <br>Request content type: <b>application/x-www-form-urlencoded</b>
+          <br>Request content: ⓒ 붙여넣기 (오른쪽 <b>fx</b>를 눌러 식으로 바꾼 다음)</li>
+        <li>선 잇기: Flow beginning → Notification posted? → Expression true?
+          <br>Expression true?의 <b>Yes</b> → HTTP request, <b>No</b> → Notification posted?로 되돌리기
+          <br>HTTP request의 <b>OK</b>와 <b>실패(오른쪽)</b> 둘 다 → Notification posted?로 되돌리기</li>
+        <li>저장 → <b>Start</b>. 알림 접근 권한을 달라고 하면 허용</li></ol></div>
+      <div class="gtitle">MacroDroid (체험 기간 뒤에는 광고 또는 유료)</div>
+      <div class="group pad"><div class="sub">토큰</div>${copyBox('cTok', st.token)}</div>
       <div class="gtitle">① 은행·카드·페이 앱 알림</div>
       <div class="group pad"><ol class="steps">
         <li>Play 스토어에서 <b>MacroDroid</b> 설치 → <b>매크로 추가</b></li>
@@ -834,7 +853,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
         <li>액션은 ①과 똑같이, <code>sender</code>만 <code>{not_title}</code>(보낸 사람)</li></ol></div>
       <div class="gtitle">꼭 해 둘 것</div>
       <div class="group pad"><ol class="steps">
-        <li>휴대폰 설정 → 애플리케이션 → MacroDroid → 배터리 → <b>제한 없음</b> (안 하면 가끔 안 보내져요)</li>
+        <li>휴대폰 설정 → 애플리케이션 → Automate(또는 MacroDroid) → 배터리 → <b>제한 없음</b> (안 하면 가끔 안 보내져요)</li>
         <li>은행·카드 앱의 푸시 알림은 <b>켜 둬야</b> 해요. 알림을 보고 보내는 방식이에요.</li>
         <li>결제 한 번 해 보고 설정 → <b>최근 받은 알림</b>에 들어왔는지 확인</li></ol></div>
       <div class="foot">시트 코드는 바꿀 필요 없어요. 아이폰 단축어와 같은 곳으로 보내요.</div>`;
@@ -847,7 +866,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.44';
+  const APP_VERSION = '1.45';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>

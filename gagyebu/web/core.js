@@ -160,8 +160,18 @@
     return n ? n[1] : null;
   }
 
+  // Automate 앱은 보낸 앱을 패키지 이름(com.shcard.smartpay)으로 보낸다 → 앱 이름으로
+  const PKG = [[/shcard/i, '신한 SOL페이'], [/shinhan/i, '신한 슈퍼SOL'], [/spay|samsung.*wallet/i, '삼성 월렛'],
+    [/hana.*card|hanaskcard/i, '하나카드'], [/onnuri|komsco/i, '디지털온누리'], [/kakaopay/i, '카카오페이'], [/messag|mms|sms/i, '']];
+  function appName(sender) {
+    const t = String(sender || '').trim();
+    if (!/^[a-z][\w]*(\.[\w]+)+$/i.test(t)) return t;
+    const m = PKG.find(([r]) => r.test(t));
+    return m ? m[1] : t;
+  }
+
   function parse(text, sender) {
-    sender = sender || '';
+    sender = appName(sender);
     if (!isFinanceText(sender, text)) return null;
     const full = stripWeb(sender + '\n' + text);
     if (NOT_A_TRANSACTION.some(w => full.includes(w))) return null;
@@ -547,7 +557,7 @@
 
   const api = {
     IN, OUT, BANK, CARD, PAY, WALLET, UNKNOWN, KIND, EXPENSE_CATS, INCOME_CATS, installmentOf, parseCapture,
-    parse, acctTail, cardName, counterparty, findInstitution, isDuplicate, findDuplicate, isTransferPair,
+    parse, appName, acctTail, cardName, counterparty, findInstitution, isDuplicate, findDuplicate, isTransferPair,
     findTransferPartner, isSelfTransfer, isTopUp, defaultKind, guessCategory, TRANSFER_WINDOW_MS,
   };
   root.GagyebuCore = api;

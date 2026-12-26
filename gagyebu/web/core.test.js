@@ -362,3 +362,15 @@ test('직접 넣은 카드 이름 정리', () => {
   assert.equal(C.cardName('하나'), '하나카드'); assert.equal(C.cardName('현금'), null);
   assert.equal(C.cardName('신한체크'), null); assert.equal(C.cardName('카드'), null);
 });
+
+test('Automate 패키지 이름으로 온 알림', () => {
+  assert.equal(C.appName('com.samsung.android.spay'), '삼성 월렛');
+  assert.equal(C.appName('com.shcard.smartpay'), '신한 SOL페이');
+  assert.equal(C.appName('com.shinhan.sbanking'), '신한 슈퍼SOL');
+  const w = C.parse('₩40,000 결제 완료 (주)대창석유운암주유소', 'com.samsung.android.spay');
+  assert.equal(w.amount, 40000); assert.equal(w.institution, '삼성페이');
+  const h = C.parse('(결제) 40,000원 (주)대창석유운암주유소 / 신용(일시불,7*1*) / 12.26 09:07 / 누적이용금액 427,300원', 'com.hanaskcard.paycla');
+  assert.equal(h.institution, '하나카드');
+  const b = C.parse('출금 16,000원 카카오페이 입출금(6373) 12.25 00:16 잔액 1,453,746원', 'com.shinhan.sbanking');
+  assert.equal(b.institution, '신한은행'); assert.equal(b.instType, 'BANK');
+});
