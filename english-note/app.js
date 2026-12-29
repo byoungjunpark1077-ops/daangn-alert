@@ -28,6 +28,7 @@ const defaults = () => ({
     tool: "pen",
     color: { pen: "#1f1f1f", pencil: "#444444", hl: "#ffe14d" },
     size: { pen: 2.4, pencil: 1.8, hl: 16, eraser: 14 },
+    eraseMode: "part", // part: 닿은 부분만, stroke: 획 전체
   },
 });
 
@@ -317,6 +318,7 @@ function pushUndo(a) {
 }
 async function applyAction(a, reverse) {
   const d = await loadInk(a.key);
+  if (a.before) d.strokes.splice(0, d.strokes.length, ...(reverse ? a.before : a.after));
   if (a.add) {
     if (reverse) { const i = d.strokes.lastIndexOf(a.add); if (i >= 0) d.strokes.splice(i, 1); }
     else d.strokes.push(a.add);
@@ -572,7 +574,7 @@ function addPoint(pad, s, e) {
 function finishStroke(pad, cur) {
   pad.clear(pad.live);
   if (cur.eraser) {
-    if (cur.removed.length) { pushUndo({ key: pad.key, removed: cur.removed }); saveInk(pad.data); }
+    if (cur.removed.length) { pushUndo({ key: pad.key, before: cur.before, after: pad.data.strokes.slice() }); saveInk(pad.data); }
     return;
   }
   const s = cur.stroke;
@@ -583,14 +585,46 @@ function finishStroke(pad, cur) {
   pushUndo({ key: pad.key, add: s });
   saveInk(pad.data);
 }
+/** 지우개 원 안에 든 부분만 잘라 내고 남은 조각들을 돌려준다 */
+function cutStroke(s, x, y, rr) {
+  const p = s.p, n = p.length / 3;
+  if (n === 1) return [];
+  const pts = [[p[0], p[1], p[2]]];
+  const step = Math.max(0.6, rr / 5);
+  for (let i = 1; i < n; i++) {
+    const ax = PX(p, i - 1), ay = PY(p, i - 1), bx = PX(p, i), by = PY(p, i);
+    const ap = p[(i - 1) * 3 + 2], bp = p[i * 3 + 2];
+    if (segDist(x, y, ax, ay, bx, by) <= rr + step) {
+      const k = Math.ceil(Math.hypot(bx - ax, by - ay) / step);
+      for (let j = 1; j < k; j++) { const f = j / k; pts.push([ax + (bx - ax) * f, ay + (by - ay) * f, ap + (bp - ap) * f]); }
+    }
+    pts.push([bx, by, bp]);
+  }
+  const pieces = [];
+  let run = [];
+  const flush = () => { if (run.length >= 2) pieces.push({ t: s.t, c: s.c, w: s.w, p: run.flat().map((v) => Math.round(v * 100) / 100) }); run = []; };
+  for (const q of pts) {
+    if (Math.hypot(q[0] - x, q[1] - y) <= rr) flush();
+    else run.push(q);
+  }
+  flush();
+  return pieces;
+}
 function eraseAt(pad, cur, e) {
   const pt = eventPoint(pad, e);
   const r = state.pen.size.eraser;
   const st = pad.data.strokes;
+  if (!cur.before) cur.before = st.slice();
+  const whole = state.pen.eraseMode === "stroke";
   let any = false;
-  for (let i = st.length - 1; i >= 0; i--)
-    if (hits(st[i], pt.x, pt.y, r)) { cur.removed.push({ s: st[i], i }); st.splice(i, 1); any = true; }
-  if (any) pad.redraw();
+  for (let i = st.length - 1; i >= 0; i--) {
+    const s = st[i];
+    if (!hits(s, pt.x, pt.y, r)) continue;
+    any = true;
+    if (whole) st.splice(i, 1);
+    else st.splice(i, 1, ...cutStroke(s, pt.x, pt.y, r + s.w / 2));
+  }
+  if (any) { cur.removed.push(1); pad.redraw(); }
   pad.clear(pad.live);
   const c = pad.ctx(pad.live);
   c.strokeStyle = "rgba(60,60,60,.6)";
@@ -806,6 +840,10 @@ function toolbar() {
     "div",
     { class: "toolbar" },
     h("div", { class: "tgroup" }, toolBtn("pen", "✒️"), toolBtn("pencil", "✏️"), toolBtn("hl", "🖍️"), toolBtn("eraser", "🧽")),
+    t === "eraser" &&
+      h("div", { class: "tgroup" },
+        [["part", "닿은 부분만"], ["stroke", "획 전체"]].map(([m, label]) =>
+          h("button", { class: "mini" + ((pen.eraseMode || "part") === m ? " on" : ""), onclick: () => { pen.eraseMode = m; save(); refreshToolbar(); } }, label))),
     t !== "eraser" &&
       h(
         "div",
@@ -1277,7 +1315,7 @@ function viewSettings() {
       check("gestures", "손가락으로 노트를 두 번 톡톡 = 펜↔지우개, 두 손가락으로 톡 = 되돌리기"),
       h("p", null, "• 애플펜슬의 '펜 두 번 탭'은 웹 앱에는 신호가 오지 않아서 쓸 수 없어요. 대신 펜 끝(또는 손가락)으로 노트를 빠르게 톡톡 두 번 치면 지우개로 바뀌고, 한 번 더 톡톡 하면 펜으로 돌아와요."),
       h("p", null, "• 갤럭시탭 S펜은 옆 버튼을 누른 채로 쓰면 그동안만 지우개가 돼요."),
-      h("p", null, "• 지우개는 닿은 획을 통째로 지워요. 잘못 지웠으면 ↶ 되돌리기.")),
+      h("p", null, "• 지우개는 닿은 부분만 지워요. 지우개를 고르면 '획 전체'로 바꿀 수도 있어요. 잘못 지웠으면 ↶ 되돌리기.")),
     h("div", { class: "box" },
       h("h3", null, "📒 노트"),
       h("div", { class: "field" }, h("label", null, "접은 칸 이름"),
