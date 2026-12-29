@@ -21,7 +21,7 @@ const defaults = () => ({
     classTime: "오후 11시",
     curriculum: "Momentum A",
     fingerDraw: false, // 손가락으로도 쓰기
-    gestures: true, // 손가락 두 번 톡 = 지우개, 두 손가락 톡 = 되돌리기
+    fingerTaps: false, // 손가락 두 번 톡 = 지우개, 두 손가락 톡 = 되돌리기 (손바닥이 잘못 잡혀서 기본은 끔)
     penDoubleTap: true, // 펜 끝으로 톡톡 = 펜↔지우개
   },
   pen: {
@@ -347,6 +347,7 @@ async function redo() {
 /* ---------- 노트 칸 (Pad) ---------- */
 const pads = new Map(); // key → 화면에 있는 칸
 let penActiveUntil = 0; // 펜으로 쓰는 중이면 손바닥 터치 무시
+let penLastSeen = 0; // 펜을 마지막으로 쓴 때
 
 class Pad {
   constructor(key, kind, defRows) {
@@ -461,7 +462,7 @@ function attachInput(pad) {
     if (!cur) return;
     const c = cur;
     cur = null;
-    const tap = c.kind !== "touch" && c.kind !== "mouse" && Date.now() - c.t0 < 220 && c.far < 6 && !c.removed.length;
+    const tap = c.kind !== "touch" && c.kind !== "mouse" && !c.fromFinger && Date.now() - c.t0 < 220 && c.far < 6 && !c.removed.length;
     finishStroke(pad, c);
     if (tap && state.settings.penDoubleTap) penTap(pad, c);
   }
@@ -469,7 +470,7 @@ function attachInput(pad) {
   /* ---- 포인터 이벤트: 마우스, 갤럭시탭 S펜, (켜면) 손가락 ---- */
   el.addEventListener("pointerdown", (e) => {
     if (IS_IOS && e.pointerType !== "mouse") return; // 아이패드 펜·손가락은 터치 이벤트에서
-    if (e.pointerType === "pen") penActiveUntil = Infinity;
+    if (e.pointerType === "pen") { penActiveUntil = Infinity; penLastSeen = Date.now(); }
     if (!pad.data || cur || !canDraw(e) || e.target.closest(".cover")) return;
     if (e.pointerType === "touch" && e.width > 40) return; // 손바닥
     e.preventDefault();
@@ -498,7 +499,7 @@ function attachInput(pad) {
   el.addEventListener("touchstart", (e) => {
     const ts = [...e.changedTouches];
     const stylus = ts.find((t) => t.touchType === "stylus");
-    if (stylus) penActiveUntil = Infinity;
+    if (stylus) { penActiveUntil = Infinity; penLastSeen = Date.now(); }
     if (stylus || state.settings.fingerDraw || Date.now() < penActiveUntil || ts.some(isPalm)) {
       e.preventDefault();
       gesture = null;
@@ -638,7 +639,7 @@ function eraseAt(pad, cur, e) {
 let gesture = null;
 let lastTap = 0;
 function fingerGesture(e, phase) {
-  if (!state.settings.gestures) return;
+  if (!state.settings.fingerTaps || Date.now() - penLastSeen < 3000) return;
   if (phase === "start") {
     const t = e.touches[0];
     if (!gesture) gesture = { t: Date.now(), max: 0, x: t.clientX, y: t.clientY, moved: false };
@@ -1311,9 +1312,9 @@ function viewSettings() {
     h("div", { class: "box" },
       h("h3", null, "✒️ 펜"),
       check("fingerDraw", "손가락으로도 쓰기 (끄면 펜으로만 써지고 손바닥·손가락은 무시해요)"),
-      check("penDoubleTap", "펜 끝으로 노트를 빠르게 톡톡 두 번 = 펜↔지우개"),
-      check("gestures", "손가락으로 노트를 두 번 톡톡 = 펜↔지우개, 두 손가락으로 톡 = 되돌리기"),
-      h("p", null, "• 애플펜슬의 '펜 두 번 탭'은 웹 앱에는 신호가 오지 않아서 쓸 수 없어요. 대신 펜 끝(또는 손가락)으로 노트를 빠르게 톡톡 두 번 치면 지우개로 바뀌고, 한 번 더 톡톡 하면 펜으로 돌아와요."),
+      check("penDoubleTap", "애플펜슬·S펜 끝으로 같은 자리를 빠르게 톡톡 두 번 = 펜↔지우개"),
+      check("fingerTaps", "손가락으로 두 번 톡톡 = 펜↔지우개, 두 손가락 톡 = 되돌리기 (손바닥이 닿으면 잘못 바뀔 수 있어요)"),
+      h("p", null, "• 애플펜슬의 '펜 두 번 탭'은 웹 앱에는 신호가 오지 않아서 쓸 수 없어요. 대신 펜 끝으로 같은 자리를 빠르게 톡톡 두 번 치면 지우개로 바뀌고, 한 번 더 톡톡 하면 펜으로 돌아와요."),
       h("p", null, "• 갤럭시탭 S펜은 옆 버튼을 누른 채로 쓰면 그동안만 지우개가 돼요."),
       h("p", null, "• 지우개는 닿은 부분만 지워요. 지우개를 고르면 '획 전체'로 바꿀 수도 있어요. 잘못 지웠으면 ↶ 되돌리기.")),
     h("div", { class: "box" },
