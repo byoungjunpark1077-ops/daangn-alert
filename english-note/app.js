@@ -425,57 +425,105 @@ function eventPoint(pad, e) {
   };
 }
 const canDraw = (e) => e.pointerType === "pen" || e.pointerType === "mouse" || state.settings.fingerDraw;
+// 아이패드(사파리)는 펜 입력을 터치 이벤트(touchType "stylus")로 직접 받는다.
+// 포인터 이벤트로 받으면 손바닥이 닿을 때 손바닥 좌표가 펜 획에 섞이는 문제가 있다.
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isPalm = (t) => (t.radiusX || 0) > 28 || (t.radiusY || 0) > 28;
+const MAX_JUMP = 160; // 한 번에 이만큼(쪽 너비 1000 기준) 넘게 튀는 점은 버림
 
 function attachInput(pad) {
   const el = pad.el;
   let cur = null;
 
-  el.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "pen") penActiveUntil = Infinity;
-    if (!pad.data || cur || !canDraw(e) || e.target.closest(".cover")) return;
-    e.preventDefault();
-    try { el.setPointerCapture(e.pointerId); } catch {}
+  function begin(e, id, kind, eraserBtn) {
     const tool = state.pen.tool;
-    // S펜 옆 버튼·지우개 끝을 누른 채 쓰면 지우개
-    const eraser = tool === "eraser" || e.button === 5 || !!(e.buttons & 32) || (e.pointerType === "pen" && !!(e.buttons & 2));
-    cur = { id: e.pointerId, eraser, removed: [] };
+    const eraser = tool === "eraser" || eraserBtn;
+    cur = { id, kind, eraser, removed: [], last: null };
     if (eraser) eraseAt(pad, cur, e);
     else {
       const pt = eventPoint(pad, e);
+      cur.last = pt;
       cur.stroke = { t: tool, c: state.pen.color[tool], w: state.pen.size[tool], p: [pt.x, pt.y, pt.p] };
     }
-  });
-  el.addEventListener("pointermove", (e) => {
-    if (!cur || e.pointerId !== cur.id) return;
-    e.preventDefault();
-    const list = e.getCoalescedEvents?.();
-    for (const ev of list && list.length ? list : [e]) {
-      if (cur.eraser) eraseAt(pad, cur, ev);
-      else addPoint(pad, cur.stroke, ev);
-    }
-  });
-  const end = (e) => {
-    if (e.pointerType === "pen") penActiveUntil = Date.now() + 700;
-    if (!cur || e.pointerId !== cur.id) return;
+  }
+  function move(e) {
+    const pt = eventPoint(pad, e);
+    if (cur.last && Math.hypot(pt.x - cur.last.x, pt.y - cur.last.y) > MAX_JUMP) return; // 손바닥 등으로 튄 점
+    cur.last = pt;
+    if (cur.eraser) eraseAt(pad, cur, e);
+    else addPoint(pad, cur.stroke, e);
+  }
+  function finish() {
+    if (!cur) return;
     finishStroke(pad, cur);
     cur = null;
+  }
+
+  /* ---- 포인터 이벤트: 마우스, 갤럭시탭 S펜, (켜면) 손가락 ---- */
+  el.addEventListener("pointerdown", (e) => {
+    if (IS_IOS && e.pointerType !== "mouse") return; // 아이패드 펜·손가락은 터치 이벤트에서
+    if (e.pointerType === "pen") penActiveUntil = Infinity;
+    if (!pad.data || cur || !canDraw(e) || e.target.closest(".cover")) return;
+    if (e.pointerType === "touch" && e.width > 40) return; // 손바닥
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch {}
+    // S펜 옆 버튼·지우개 끝을 누른 채 쓰면 지우개
+    begin(e, e.pointerId, e.pointerType, e.button === 5 || !!(e.buttons & 32) || (e.pointerType === "pen" && !!(e.buttons & 2)));
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!cur || cur.kind === "ios" || e.pointerId !== cur.id || e.pointerType !== cur.kind) return;
+    e.preventDefault();
+    const list = e.getCoalescedEvents?.();
+    for (const ev of list && list.length ? list : [e]) if (ev.pointerType === cur.kind) move(ev);
+  });
+  const end = (e) => {
+    if (e.pointerType === "pen" && !IS_IOS) penActiveUntil = Date.now() + 700;
+    if (!cur || cur.kind === "ios" || e.pointerId !== cur.id) return;
+    finish();
   };
   el.addEventListener("pointerup", end);
   el.addEventListener("pointercancel", end);
   el.addEventListener("lostpointercapture", end);
 
-  // 터치: 펜으로는 화면이 안 움직이게, 펜으로 쓰는 동안 손바닥도 무시, 손가락은 스크롤·제스처
+  /* ---- 터치 이벤트: 아이패드 애플펜슬, 손바닥 무시, 손가락 스크롤·제스처 ---- */
+  const asPen = (t) => ({ clientX: t.clientX, clientY: t.clientY, pointerType: "pen", pressure: t.force > 0 ? t.force : 0.5 });
+  const usable = (t) => t.touchType === "stylus" || (state.settings.fingerDraw && !isPalm(t));
   el.addEventListener("touchstart", (e) => {
-    const stylus = [...e.changedTouches].some((t) => t.touchType === "stylus");
-    if (stylus || state.settings.fingerDraw || Date.now() < penActiveUntil) { e.preventDefault(); gesture = null; return; }
+    const ts = [...e.changedTouches];
+    const stylus = ts.find((t) => t.touchType === "stylus");
+    if (stylus) penActiveUntil = Infinity;
+    if (stylus || state.settings.fingerDraw || Date.now() < penActiveUntil || ts.some(isPalm)) {
+      e.preventDefault();
+      gesture = null;
+      if (IS_IOS && pad.data && !e.target.closest(".cover")) {
+        const t = ts.find(usable);
+        if (t && (!cur || (t.touchType === "stylus" && cur.fromFinger))) {
+          if (cur) finish();
+          begin(asPen(t), t.identifier, "ios", false);
+          cur.fromFinger = t.touchType !== "stylus";
+        }
+      }
+      return;
+    }
     fingerGesture(e, "start");
   }, { passive: false });
   el.addEventListener("touchmove", (e) => {
+    if (cur && cur.kind === "ios") {
+      e.preventDefault();
+      for (const t of e.changedTouches) if (t.identifier === cur.id) move(asPen(t));
+      return;
+    }
     const stylus = [...e.touches].some((t) => t.touchType === "stylus");
-    if (stylus || state.settings.fingerDraw || Date.now() < penActiveUntil) { e.preventDefault(); gesture = null; return; }
+    if (stylus || state.settings.fingerDraw || Date.now() < penActiveUntil || [...e.touches].some(isPalm)) { e.preventDefault(); gesture = null; return; }
     fingerGesture(e, "move");
   }, { passive: false });
-  el.addEventListener("touchend", (e) => fingerGesture(e, "end"));
+  const tend = (e) => {
+    if ([...e.changedTouches].some((t) => t.touchType === "stylus")) penActiveUntil = Date.now() + 700;
+    if (cur && cur.kind === "ios" && [...e.changedTouches].some((t) => t.identifier === cur.id)) { e.preventDefault(); finish(); return; }
+    fingerGesture(e, "end");
+  };
+  el.addEventListener("touchend", tend, { passive: false });
+  el.addEventListener("touchcancel", tend, { passive: false });
   el.addEventListener("contextmenu", (e) => e.preventDefault());
 }
 
