@@ -866,7 +866,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.46';
+  const APP_VERSION = '1.47';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -1148,8 +1148,8 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
       ${dups.length ? `<hr><b>같은 거래로 보고 합친 문자</b>${dups.map(x =>
         `<div class="row2"><span>${esc(x.institution)} ${won(x.amount)}</span><button class="btn line" data-act="separate" data-id="${x.id}">따로 떼기</button></div>`).join('')}` : ''}
       ${e.raw ? `<details><summary class="sub">원래 문자 보기</summary><div class="raw">${esc(e.raw)}</div></details>` : ''}
-      <hr><button class="btn danger" data-act="delete">삭제</button>
-      <div class="actions"><button value="cancel" formnovalidate>닫기</button><button value="ok">저장</button></div>`;
+      <div class="actions"><button value="cancel" formnovalidate>닫기</button><button value="ok">저장</button></div>
+      <div class="delrow"><button type="button" class="dellink" data-act="delete">이 내역 삭제</button></div>`;
     openDialog(html, (form, val) => {
       const amount = parseInt(form.amount.value.replace(/\D/g, ''), 10);
       if (!amount) { toast('금액을 확인하세요'); return false; }
