@@ -1,7 +1,7 @@
 // 영어 과제 노트 — 이 폴더(english-note/)만 맡는 서비스 워커.
 // 인터넷이 되면 새 파일을 받고, 안 되면 저장해 둔 파일로 엽니다.
-const CACHE = "english-note-v1";
-const FILES = ["./", "index.html", "app.css", "app.js", "manifest.webmanifest", "icon.svg", "vendor/anthropic-sdk.mjs"];
+const CACHE = "english-note-v2";
+const FILES = ["./", "index.html", "app.css", "app.js", "manifest.webmanifest", "icon.svg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
