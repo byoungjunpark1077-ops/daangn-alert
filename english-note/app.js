@@ -22,7 +22,7 @@ const defaults = () => ({
     curriculum: "Momentum A",
     fingerDraw: false, // 손가락으로도 쓰기
     fingerTaps: false, // 손가락 두 번 톡 = 지우개, 두 손가락 톡 = 되돌리기 (손바닥이 잘못 잡혀서 기본은 끔)
-    penDoubleTap: true, // 펜 끝으로 톡톡 = 펜↔지우개
+    penTaps: false, // 펜 끝으로 톡톡 = 펜↔지우개 (기본은 끔, 지우개는 버튼으로)
   },
   pen: {
     tool: "pen",
@@ -464,7 +464,7 @@ function attachInput(pad) {
     cur = null;
     const tap = c.kind !== "touch" && c.kind !== "mouse" && !c.fromFinger && Date.now() - c.t0 < 220 && c.far < 6 && !c.removed.length;
     finishStroke(pad, c);
-    if (tap && state.settings.penDoubleTap) penTap(pad, c);
+    if (tap && state.settings.penTaps) penTap(pad, c);
   }
 
   /* ---- 포인터 이벤트: 마우스, 갤럭시탭 S펜, (켜면) 손가락 ---- */
@@ -1312,9 +1312,9 @@ function viewSettings() {
     h("div", { class: "box" },
       h("h3", null, "✒️ 펜"),
       check("fingerDraw", "손가락으로도 쓰기 (끄면 펜으로만 써지고 손바닥·손가락은 무시해요)"),
-      check("penDoubleTap", "애플펜슬·S펜 끝으로 같은 자리를 빠르게 톡톡 두 번 = 펜↔지우개"),
+      check("penTaps", "애플펜슬·S펜 끝으로 같은 자리를 빠르게 톡톡 두 번 = 펜↔지우개 (기본은 꺼져 있어요)"),
       check("fingerTaps", "손가락으로 두 번 톡톡 = 펜↔지우개, 두 손가락 톡 = 되돌리기 (손바닥이 닿으면 잘못 바뀔 수 있어요)"),
-      h("p", null, "• 애플펜슬의 '펜 두 번 탭'은 웹 앱에는 신호가 오지 않아서 쓸 수 없어요. 대신 펜 끝으로 같은 자리를 빠르게 톡톡 두 번 치면 지우개로 바뀌고, 한 번 더 톡톡 하면 펜으로 돌아와요."),
+      h("p", null, "• 애플펜슬의 '펜 두 번 탭'은 웹 앱에는 신호가 오지 않아서 쓸 수 없어요. 지우개는 위 막대의 🧽 지우개 버튼을 눌러 쓰고, 다시 ✒️ 펜을 누르면 돌아와요."),
       h("p", null, "• 갤럭시탭 S펜은 옆 버튼을 누른 채로 쓰면 그동안만 지우개가 돼요."),
       h("p", null, "• 지우개는 닿은 부분만 지워요. 지우개를 고르면 '획 전체'로 바꿀 수도 있어요. 잘못 지웠으면 ↶ 되돌리기.")),
     h("div", { class: "box" },
