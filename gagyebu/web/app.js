@@ -428,6 +428,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 화면 ----------
   const TAB_KEY = 'gagyebu.tab';
   let tab = localStorage.getItem(TAB_KEY) || 'card';
+  let listF = localStorage.getItem('gagyebu.listf') || 'ALL';   // 전체 탭 보기: ALL / EXPENSE / INCOME / TRANSFER
   if (!['card', 'bank', 'list', 'stats', 'settings'].includes(tab)) tab = 'card';
   let month = (() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; })();
   function setAccounts(list) {
@@ -529,13 +530,20 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
     let h = noteBanner() + captureBanner();
     h += setupWarn();
     h += `<div class="card">
-      <div class="row2"><div><div class="sub">수입</div><div class="big income">${won(income)}</div></div>
-      <div style="text-align:right"><div class="sub">지출</div><div class="big">${won(expense)}</div></div></div>
+      <div class="row2"><div data-lf="INCOME"><div class="sub">수입 ›</div><div class="big income">${won(income)}</div></div>
+      <div data-lf="EXPENSE" style="text-align:right"><div class="sub">지출 ›</div><div class="big">${won(expense)}</div></div></div>
       <hr><div class="row2"><span>남은 돈</span><b class="${left >= 0 ? 'income' : 'neg'}">${left >= 0 ? '+' : ''}${won(left)}</b></div>
       ${transfers ? `<div class="sub">내 계좌끼리 옮긴 이체 ${transfers}건은 합계에서 뺐어요</div>` : ''}
       <div class="sub">할부는 이번 달에 나가는 회차 금액만 지출로 셌어요</div>
     </div>`;
-    if (olds.length) {
+    const LF = [['ALL', '전체'], ['EXPENSE', '지출'], ['INCOME', '수입'], ['TRANSFER', '이체']];
+    h += `<div class="seg" style="margin:10px 0 0">${LF.map(([k, l]) => `<button type="button" data-lf="${k}" class="${listF === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    const shown = listF === 'ALL' ? visible : visible.filter(e => e.kind === listF);
+    if (listF !== 'ALL') {
+      const tot = listF === 'EXPENSE' ? expense : listF === 'INCOME' ? income : shown.reduce((s, e) => s + e.amount, 0);
+      h += `<div class="sub" style="margin:8px 4px 0">${LF.find(x => x[0] === listF)[1]} ${shown.length + (listF === 'EXPENSE' ? olds.length : 0)}건 · ${listF === 'INCOME' ? '+' : listF === 'EXPENSE' ? '-' : ''}${won(tot)}</div>`;
+    }
+    if (olds.length && (listF === 'ALL' || listF === 'EXPENSE')) {
       h += `<div class="day">이번 달 나가는 할부 (예전에 산 것)<span>-${won(olds.reduce((s, x) => s + x.ii.monthly, 0))}</span></div>`;
       for (const { e, ii, k } of olds) {
         h += `<button class="item" data-id="${e.id}"><span class="emo">${emoji(e)}</span>
@@ -545,17 +553,20 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
       }
     }
 
+    if (!shown.length && listF !== 'ALL') h += `<div class="empty">이 달 ${LF.find(x => x[0] === listF)[1]} 내역이 없어요.</div>`;
     if (!visible.length) h += `<div class="empty">이 달 내역이 없어요.<br>문자가 오면 자동으로 쌓이고, + 로 직접 넣을 수도 있어요.</div>`;
 
     const days = new Map();
-    for (const e of visible) {
+    for (const e of shown) {
       const d = new Date(e.time); const k = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
       if (!days.has(k)) days.set(k, []); days.get(k).push(e);
     }
     for (const list of days.values()) {
       const d = new Date(list[0].time);
       const spent = list.filter(e => e.kind === 'EXPENSE').reduce((s, e) => s + spendIn(e, month.y, month.m), 0);
-      h += `<div class="day">${d.getMonth() + 1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})${spent ? `<span>-${won(spent)}</span>` : ''}</div>`;
+      const got = list.filter(e => e.kind === 'INCOME').reduce((s, e) => s + signed(e), 0);
+      const dsum = listF === 'INCOME' ? (got ? `+${won(got)}` : '') : listF === 'TRANSFER' ? '' : (spent ? `-${won(spent)}` : '');
+      h += `<div class="day">${d.getMonth() + 1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})${dsum ? `<span>${dsum}</span>` : ''}</div>`;
       for (const e of list) {
         const partner = e.pairId != null ? byId.get(e.pairId) || get(e.pairId) : null;
         const title = e.kind === 'TRANSFER' && partner ? `${e.institution} → ${partner.institution}`
@@ -866,7 +877,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.47';
+  const APP_VERSION = '1.48';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -1364,6 +1375,8 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
       if (v.length !== 4) { toast('끝 4자리 숫자를 넣어 주세요'); return; }
       setAccounts([...new Set([...(S.settings.accounts || []), v])]); return;
     }
+    const lf = t.closest('[data-lf]');
+    if (lf) { listF = lf.dataset.lf; localStorage.setItem('gagyebu.listf', listF); render(); return; }
     const ck = t.closest('[data-catkind]');
     if (ck) { catKind = ck.dataset.catkind; render(); return; }
     const cd = t.closest('[data-catdel]');
