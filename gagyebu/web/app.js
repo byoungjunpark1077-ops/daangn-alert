@@ -583,7 +583,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
         let amt, cls;
         if (e.kind === 'TRANSFER') { amt = won(e.amount); cls = 'transfer'; }
         else if (e.kind === 'INCOME') { amt = '+' + won(e.amount); cls = 'income'; }
-        else if (e.direction === 'IN') { amt = '+' + won(e.amount) + ' 환불'; cls = 'income'; }
+        else if (e.direction === 'IN') { amt = '+' + won(e.amount) + (e.isCancel ? ' 환불' : ' 돌려받음'); cls = 'income'; }
         else { const ii = instInfo(e); amt = '-' + won(ii && !ii.cancelled ? ii.monthly : e.amount); cls = 'expense'; }
         const nn = needsNote(e);
         h += `<button class="item${nn ? ' need' : ''}" data-id="${e.id}"><span class="emo">${nn ? '✏️' : emoji(e)}</span>
@@ -877,7 +877,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.49';
+  const APP_VERSION = '1.50';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -1151,13 +1151,18 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
       <div><label>메모</label><input name="memo" value="${esc(e.memo || '')}"></div>
       ${cardTx(e) && e.direction === 'OUT' ? `<div><label>할부 개월 (일시불이면 비워 두기)</label>
         <input name="instn" inputmode="numeric" placeholder="예: 6" value="${instOf(e) || ''}"></div>` : ''}
-      <div><label>구분</label>${chips('kind', kindOptions(true), e.kind)}</div>
+      <div><label>구분</label>${chips('kind', e.direction === 'IN' && !e.isCancel
+        ? kindOptions(true).map(o => o.value === 'EXPENSE' ? { value: 'EXPENSE', label: '더치페이·돌려받음' } : o) : kindOptions(true), e.kind)}
+        ${e.direction === 'IN' ? '<div class="sub">더치페이·돌려받음: 수입이 아니라 그 카테고리 <b>지출에서 빼요</b> (예: 식비 4만 원 내고 2만 원 받으면 식비 2만 원)</div>' : ''}</div>
       <div data-cat>${e.kind === 'TRANSFER' ? '<div class="sub">이체는 수입·지출 합계에 넣지 않아요 (내 계좌끼리 옮긴 돈, 적금 등).</div>'
         : `<label>카테고리</label>${chips('category', catOptions(e.kind), e.category)}`}</div>
       ${partner ? `<hr><div>🔁 이체 짝: ${esc(partner.institution)} ${partner.direction === 'IN' ? '+' : '-'}${won(partner.amount)}</div>
         <button class="btn line" data-act="unpair">이체 아님 (짝 풀기)</button>` : ''}
       ${dups.length ? `<hr><b>같은 거래로 보고 합친 문자</b>${dups.map(x =>
         `<div class="row2"><span>${esc(x.institution)} ${won(x.amount)}</span><button class="btn line" data-act="separate" data-id="${x.id}">따로 떼기</button></div>`).join('')}` : ''}
+      ${e.pairId == null && !dups.length ? `<details><summary class="sub">금액 나누기 (레슨비 + 더치페이처럼 섞였을 때)</summary>
+        <div class="row2"><input name="splitAmt" inputmode="numeric" placeholder="떼어 낼 금액 (예: 20000)"><button type="button" class="btn line" data-act="split">나누기</button></div>
+        <div class="sub">떼어 낸 금액은 따로 한 건이 되고, 바로 그 건의 구분·카테고리를 고를 수 있어요. 이 건은 나머지 금액이 돼요.</div></details>` : ''}
       ${e.raw ? `<details><summary class="sub">원래 문자 보기</summary><div class="raw">${esc(e.raw)}</div></details>` : ''}
       <div class="actions"><button value="cancel" formnovalidate>닫기</button><button value="ok">저장</button></div>
       <div class="delrow"><button type="button" class="dellink" data-act="delete">이 내역 삭제</button></div>`;
@@ -1186,6 +1191,17 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
       if (act === 'unpair') unpair(e.id);
       else if (act === 'separate') { const x = get(Number(data.id)); if (x) x.dupOf = null; }
       else if (act === 'delete') { if (!confirm('이 내역을 삭제할까요?')) return false; remove(e.id); }
+      else if (act === 'split') {
+        const f = $('#dlgForm'), part = parseInt((f.splitAmt.value || '').replace(/\D/g, ''), 10);
+        if (!part || part >= e.amount) { toast(`0보다 크고 ${won(e.amount)}보다 작게 넣어 주세요`); return false; }
+        const ne = Object.assign({}, e, { id: S.nextId++, amount: part, raw: null, manual: true, splitOf: e.id, memo: '나눈 금액',
+          dupOf: null, pairId: null, face: null, balance: null, catSet: true, kindSet: true });
+        e.amount -= part; e.kindSet = true;
+        S.entries.push(ne);
+        save(); render(); setTimeout(() => editDialog(ne), 0);
+        toast(`${won(part)}을(를) 따로 뗐어요. 구분·카테고리를 골라 주세요`);
+        return;
+      }
       save(); render();
     });
   }
