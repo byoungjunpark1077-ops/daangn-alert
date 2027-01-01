@@ -877,7 +877,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.50';
+  const APP_VERSION = '1.51';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -1533,6 +1533,18 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
+  // 광주은행BC카드 문자(지역화폐 충전·결제)를 예전에 '광주은행 카드'로 넣은 것 → 상생카드로 다시 넣기
+  (function fixGwangju() {
+    let n = 0;
+    for (const e of S.entries.slice()) {
+      if (e.manual || e.dupOf != null || e.pairId != null || e.catSet || e.kindSet || !e.raw || e.institution === '광주상생카드') continue;
+      if (!/광주카드|광주BC|지역화폐/.test(e.raw)) continue;
+      const q = C.parse(e.raw, '');
+      if (!q || q.institution !== '광주상생카드') continue;
+      remove(e.id); addParsed(q, e.time, e.raw); n++;
+    }
+    if (n) save();
+  })();
   render();
   sync();
 })();

@@ -101,7 +101,7 @@
   const AMOUNT_KRW = new RegExp(`KRW\\s*(${NUM})`, 'g');
   // '₩18,600 결제 완료'(삼성 월렛). 결제·승인 같은 말이 없는 '가맹점 ₩7,600'(애플페이 지갑)은 읽지 않는다
   const AMOUNT_WON_SIGN = new RegExp(`[₩￦]\\s*(${NUM})`, 'g');
-  const AMOUNT_AFTER_WORD = /(?:입금|출금|이체|승인|결제|송금|금액)\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d{3,})/;
+  const AMOUNT_AFTER_WORD = /(?:입금|출금|이체|승인|결제|송금|금액|충전|일시불)\s*[:：]?\s*(\d{1,3}(?:,\d{3})+|\d{3,})/;
   const SENT_TO_ME = /님(?:이|께서)[^\n]{0,25}?(보냈|송금|이체)/;
   const IN_WORDS = /받았|받기\s*완료|들어왔|환불|충전|캐시백|이자\s*지급/;
   const OUT_WORDS = /승인|결제|보냈|송금|이체|사용|납부|구매|인출|출금/;
@@ -209,9 +209,12 @@
     // (통장 입출금 알림에 '상생카드충전'이라고만 적힌 건 통장 쪽이라 그대로 둔다)
     // 체크카드는 통장에서 바로 나가고(캐시백은 나중에 통장으로), 선불카드는 미리 넣어 둔 돈에서 나간다
     // 캐시백 알림은 통장으로 들어오는 돈이라 은행 쪽으로 둔다
-    const SS = /상생카드|광주상생|상생체크/;
-    if ((SS.test(sender) || (SS.test(text) && !/입금|출금/.test(text.replace(/입출금/g, '')))) && !/캐시백/.test(text))
-      i = BY_NAME[/체크/.test(sender + ' ' + text) ? '광주상생체크카드' : '광주상생카드'];
+    // 광주은행BC카드 문자: '[광주카드] 지역화폐 충전 안내', '광주BC 체크6638 … 충전잔액 481,150원' → 충전해 둔 지역화폐(상생카드)에서 나감
+    const SS = /상생카드|광주상생|상생체크|지역화폐|\[광주카드\]|광주BC/;
+    if ((SS.test(sender) || (SS.test(text) && !/입금|출금/.test(text.replace(/입출금/g, '')))) && !/캐시백/.test(text)) {
+      const st = sender + ' ' + text;
+      i = BY_NAME[/상생체크/.test(st) || (/체크/.test(st) && !/충전|지역화폐/.test(st)) ? '광주상생체크카드' : '광주상생카드'];
+    }
     // 들어옴/나감을 못 찾았어도 잔액이 있으면 넘긴다 (앱이 직전 잔액과 비교해서 정함)
     const d = direction(full, i, balance != null) || (balance != null ? { dir: null, cancel: false } : null);
     if (!d) return null;
@@ -229,6 +232,7 @@
       counterparty: counterparty(text) || (d.dir === IN && /캐시백/.test(text) ? '캐시백' : ''), balance, accountHint: hint, isCancel: d.cancel,
     };
     if (foreign) r.foreign = foreign;
+    if (name === '광주상생카드' && d.dir === IN && !d.cancel && /충전/.test(text)) r.counterparty = '지역화폐 충전';
     // 통장에서 카드사로 나간 돈 = 카드값 납부 (카드로 쓴 돈은 이미 지출로 들어가 있으니 지출로 또 세지 않는다)
     if (type === BANK && d.dir === OUT && bankFmt && INSTITUTIONS.some(x => x.type === CARD && x.aliases.some(a => text.includes(a))))
       r.cardBill = true;

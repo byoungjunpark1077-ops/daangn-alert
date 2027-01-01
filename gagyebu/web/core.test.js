@@ -374,3 +374,12 @@ test('Automate 패키지 이름으로 온 알림', () => {
   const b = C.parse('출금 16,000원 카카오페이 입출금(6373) 12.25 00:16 잔액 1,453,746원', 'com.shinhan.sbanking');
   assert.equal(b.institution, '신한은행'); assert.equal(b.instType, 'BANK');
 });
+
+test('광주은행BC카드 지역화폐(상생카드) 충전·결제 문자', () => {
+  const a = C.parse('[Web발신]\n광주BC 체크6638\n박병*님\n01/01 21:16\n일시불 18,850원\n충전잔액 481,150원\n지에스25 사직', '광주은행BC카드');
+  assert.equal(a.institution, '광주상생카드'); assert.equal(a.instType, 'PAY'); assert.equal(a.direction, 'OUT');
+  assert.equal(a.amount, 18850); assert.equal(a.counterparty, '지에스25 사직'); assert.equal(a.balance, 481150);
+  const b = C.parse('[Web발신]\n[광주카드] 지역화폐 충전 안내\n박병*님 체크6638\n01/01 11:56\n충전 438,354\n잔액 500,000', '광주은행BC카드');
+  assert.equal(b.institution, '광주상생카드'); assert.equal(b.direction, 'IN'); assert.equal(b.amount, 438354);
+  assert.equal(b.counterparty, '지역화폐 충전'); assert.ok(C.isTopUp(b, '충전'));
+});
