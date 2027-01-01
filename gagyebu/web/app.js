@@ -8,7 +8,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   const C = window.GagyebuCore;
   const KEY = 'gagyebu.v1';
   // 상품권·지역화폐 할인율 (save()가 시작할 때도 쓰므로 맨 위에 둔다)
-  const RATE_KEY = { '온누리상품권': 'onnuriRate', '광주상생카드': 'sangsaengRate' };
+  const RATE_KEY = { '온누리상품권': 'onnuriRate' };   // 광주상생카드는 쓸 때 할인이 아니라 나중에 캐시백
   const RATE_DEFAULT = { onnuriRate: 10, sangsaengRate: 7 };
   const DISCOUNTED = new Set(Object.keys(RATE_KEY));
   const rateVal = k => { const v = S.settings[k]; return Math.min(50, Math.max(0, Number(v == null ? RATE_DEFAULT[k] : v) || 0)); };
@@ -30,6 +30,12 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
     S.settings.token = Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
   }
   S.catMemo = S.catMemo || {};
+  // 광주상생카드는 쓸 때 할인이 없다: 예전에 할인을 빼고 넣은 금액을 원래 금액으로 되돌린다
+  for (const x of S.entries) {
+    if (x.institution !== '광주상생카드' || !x.face || x.face <= x.amount) continue;
+    x.amount = x.face; x.face = null;
+    if (/^상품권 .*할인/.test(x.memo || '')) x.memo = '';
+  }
   // 직접 넣은 카드 이름이 '신한', '비씨'처럼 짧으면 카드 탭에서 따로 묶이니 정식 이름으로
   for (const x of S.entries) if (x.manual && x.instType === 'CARD') { const nm = C.cardName(x.institution); if (nm && nm !== x.institution) x.institution = nm; }
   // '회원님의 아파트 관리비 …' 알림에서 상대방이 '회원'으로 잘못 들어간 것 바로잡기
@@ -877,7 +883,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   // ---------- 설정 (목록 → 하위 화면) ----------
   let setSub = null;     // 열려 있는 하위 화면
   let catKind = 'EXPENSE';
-  const APP_VERSION = '1.51';
+  const APP_VERSION = '1.52';
 
   function row(sub, icon, color, label, value) {
     return `<button class="srow" data-sub="${sub}"><span class="ic" style="background:${color}">${icon}</span>
@@ -886,7 +892,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
   const group = (title, rows) => `${title ? `<div class="gtitle">${title}</div>` : ''}<div class="group">${rows.join('')}</div>`;
 
   const SUBS = {
-    name: '내 이름', accounts: '가계부에 적을 통장', cycle: '카드 결제기간', cats: '카테고리', onnuri: '상품권 · 지역화폐 할인율',
+    name: '내 이름', accounts: '가계부에 적을 통장', cycle: '카드 결제기간', cats: '카테고리', onnuri: '온누리상품권 할인율',
     push: '카드 결제 알림', sheet: '구글 시트 연결', shortcut: IS_ANDROID ? '알림 자동 기록 (안드로이드)' : '단축어 자동화 만들기', home: '홈 화면에 추가',
     native: '은행·카드 알림 읽기', apk: '안드로이드 앱 받기', capture: '캡처로 넣기', sample: '문자 붙여넣기 · 인식 시험', backup: '백업 · 내보내기', logs: '최근 받은 알림',
   };
@@ -909,7 +915,7 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
         row('accounts', '🏦', '#2F6FED', '가계부에 적을 통장', (st.accounts || []).length ? st.accounts.map(t => '끝 ' + t).join(', ') : '모든 통장'),
         row('cycle', '📅', '#E5534B', '카드 결제기간', `매달 ${cycleDay()}일부터`),
         row('cats', '🏷️', '#F2A33A', '카테고리', `${catNames('EXPENSE').length + catNames('INCOME').length}개`),
-        row('onnuri', '🎟️', '#E8743B', '상품권 · 지역화폐 할인율', `${rateVal('onnuriRate')}% · ${rateVal('sangsaengRate')}%`),
+        row('onnuri', '🎟️', '#E8743B', '온누리상품권 할인율', `${rateVal('onnuriRate')}%`),
       ])}
       ${NATIVE ? group('알림 · 연결', [
         row('native', '📲', '#7A5AF8', '은행·카드 알림 읽기', NATIVE.listenerEnabled() ? '켜짐' : '꺼짐 (눌러서 켜기)'),
@@ -951,11 +957,10 @@ var APK_URL = 'https://github.com/byoungjunpark1077-ops/daangn-alert/releases/do
         <div class="foot">카드 탭과 카드 알림의 누적은 매달 이 날부터 다음 달 전날까지예요. (예: 8 → 8일 ~ 다음 달 7일)</div>`;
       case 'onnuri': return `<div class="group pad"><div class="row2"><span>온누리상품권</span>
           <span><input id="onnuriRate" type="number" inputmode="decimal" min="0" max="50" step="0.5" value="${rateVal('onnuriRate')}" class="num"> %</span></div>
-          <div class="row2"><span>광주상생카드 (선불)</span>
-          <span><input id="sangsaengRate" type="number" inputmode="decimal" min="0" max="50" step="0.5" value="${rateVal('sangsaengRate')}" class="num"> %</span></div></div>
-        <div class="foot">여기로 결제한 돈은 이 비율만큼 깎아서 실제로 낸 돈으로 넣어요. (예: 7 → 1만 원 결제는 9,300원)
-          충전할 때 통장에서 나간 돈은 지출이 아니라 이체로 넣어요. 할인이 없으면 0으로 두세요.
-          상생 체크카드는 쓴 돈 그대로 넣고, 나중에 들어오는 캐시백은 수입(환급·이자)으로 넣어요.</div>`;
+          </div>
+        <div class="foot">온누리상품권으로 결제한 돈은 이 비율만큼 깎아서 실제로 낸 돈으로 넣어요. (예: 10 → 1만 원 결제는 9,000원)
+          충전할 때 통장에서 나간 돈은 지출이 아니라 이체로 넣어요. 할인이 없으면 0으로 두세요.<br>
+          광주상생카드는 쓸 때 할인이 없어서 쓴 돈 그대로 넣고, 나중에 들어오는 캐시백은 수입(환급·이자)으로 넣어요.</div>`;
       case 'cats': return catPage();
       case 'native': {
         const on = NATIVE.listenerEnabled(), bat = NATIVE.batteryOk();
