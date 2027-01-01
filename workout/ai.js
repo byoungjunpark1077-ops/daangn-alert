@@ -115,7 +115,7 @@ const TODAY_SCHEMA = {
           restSec: { type: 'integer', description: '이 종목 세트 사이 휴식(초). 목표·무게·종목에 맞게 (근력 다관절 150~180, 근비대 다관절 90~120, 단관절 60~75 정도)' },
           sets: { type: 'integer', description: '오늘 할 작업 세트 수. 보통 처방 세트 수 그대로, 컨디션이 나쁘거나 오래 쉬었으면 줄임' },
           verdict: { type: 'string', enum: ['increase', 'same_again', 'more_reps', 'decrease', 'find_weight'],
-            description: 'increase=증량, same_again=같은 무게 한 번 더, more_reps=같은 무게로 횟수 늘리기, decrease=감량, find_weight=기록이 없어 무게 찾기' },
+            description: 'increase=증량, same_again=같은 무게 한 번 더, more_reps=같은 무게로 횟수 늘리기, decrease=감량, find_weight=기록이 없어 무게 찾기. same_again·more_reps면 weightKg는 지난번 작업 무게 숫자 그대로(47kg이면 47, 2.5 단위로 반올림하지 말 것)' },
           weightKg: { type: 'number', description: '오늘 작업 세트 무게(kg). find_weight면 0' },
           targetReps: { type: 'integer', description: '오늘 세트마다 할 정확한 횟수 (범위 아님)' },
           reason: { type: 'string', description: '판단 근거 한 문장 (지난 기록 숫자를 들어서)' },

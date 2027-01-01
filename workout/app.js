@@ -547,6 +547,13 @@ function enginePlan(dayIds, deload) {
   return { note: '', items, source: 'engine' };
 }
 
+// '같은 무게'(한 번 더·횟수 늘리기)면 AI가 적은 숫자 대신 지난 무게 그대로 (47kg을 47.5로 반올림하는 일 막기)
+function sameW(key, ex) {
+  if (!ex || (key !== 'hold' && key !== 'more')) return null;
+  const h = historyFor(ex.id)[0]; const ws = h ? h.sets.filter((x) => x.done && !x.warmup && Number(x.w) > 0) : [];
+  const w = ws.length ? Math.max(...ws.map((x) => Number(x.w))) : Number(ex.weight);
+  return w > 0 ? w : null;
+}
 const snapFor = (ex, eq, w, inc) => (w > 0 ? (snapWeight({ eq, ...(ex || {}) }, w) ?? roundTo(w, Math.min(inc || 2.5, 2.5) / 2)) : null);
 
 async function aiLastPlan(p, f, deload) {
@@ -557,7 +564,7 @@ async function aiLastPlan(p, f, deload) {
     const it = p.items.find((x) => x.exId === r.exerciseId); if (!it) continue;
     const ex = findEx(it.exId);
     it.key = AI_V[r.verdict] || it.key;
-    it.weight = r.weightKg > 0 ? snapFor(ex, ex.eq, r.weightKg, ex.inc) : it.weight;
+    it.weight = sameW(it.key, ex) ?? (r.weightKg > 0 ? snapFor(ex, ex.eq, r.weightKg, ex.inc) : it.weight);
     it.reps = clamp(r.targetReps, 1, 60, it.reps); it.repsArr = null;
     it.sets = clamp(r.sets, 1, 10, it.sets); it.rest = clamp(r.restSec, 30, 300, it.rest);
     it.reason = r.reason; it.src = 'ai';
@@ -583,7 +590,7 @@ async function aiNewPlan(f, deload) {
     return {
       exId: ex?.id || null, name: r.name, eq, type: r.type, inc: r.incrementKg > 0 ? r.incrementKg : null,
       dayId: part.id, goal: dayGoal(findDay(part.id), S.profile),
-      key: AI_V[r.verdict] || 'find', weight: snapFor(ex, eq, r.weightKg, ex?.inc || r.incrementKg),
+      key: AI_V[r.verdict] || 'find', weight: sameW(AI_V[r.verdict], ex) ?? snapFor(ex, eq, r.weightKg, ex?.inc || r.incrementKg),
       reps: clamp(r.targetReps, 1, 60, 10), sets: clamp(r.sets, 1, 10, 3), rest: clamp(r.restSec, 30, 300, 90), reason: r.reason, src: 'ai',
     };
   });
@@ -745,7 +752,7 @@ function swapExercise(ei) {
       const ex = findEx(r.existingId) || allExercises().find((x) => normName(x.name) === normName(r.name)) || null;
       const eq = ex?.eq || (EQUIPMENT[r.equipment] ? r.equipment : 'machine');
       return { exId: ex?.id || null, name: r.name, eq, type: r.type, inc: r.incrementKg > 0 ? r.incrementKg : null, dayId, goal: e.goal || dayGoal(day, S.profile),
-        key: AI_V[r.verdict] || 'find', weight: snapFor(ex, eq, r.weightKg, ex?.inc || r.incrementKg),
+        key: AI_V[r.verdict] || 'find', weight: sameW(AI_V[r.verdict], ex) ?? snapFor(ex, eq, r.weightKg, ex?.inc || r.incrementKg),
         reps: clamp(r.targetReps, 1, 60, 10), sets: clamp(r.sets, 1, 10, 3), rest: clamp(r.restSec, 30, 300, 90), reason: r.reason, src: 'ai' };
     }).filter((it) => !cur.entries.some((x) => x.exId === it.exId && it.exId));
     const box = document.getElementById('swap-ai'); if (!box) return;
@@ -820,7 +827,8 @@ async function askAiToday() {
     for (const r of out.exercises) {
       const e = c.entries.find((x) => x.exId === r.exerciseId); if (!e) continue;
       const step = e.plan.inc || 2.5;
-      e.ai = { key: AI_V[r.verdict] || 'hold', weight: r.weightKg > 0 ? (snapWeight({ eq: e.eq, ...e.plan }, r.weightKg) ?? roundTo(r.weightKg, Math.min(step, 2.5) / 2)) : null, reps: clamp(r.targetReps, 1, 60, null), sets: clamp(r.sets, 1, 10, null), reason: r.reason };
+      const key = AI_V[r.verdict] || 'hold';
+      e.ai = { key, weight: sameW(key, findEx(e.exId)) ?? (r.weightKg > 0 ? (snapWeight({ eq: e.eq, ...e.plan }, r.weightKg) ?? roundTo(r.weightKg, Math.min(step, 2.5) / 2)) : null), reps: clamp(r.targetReps, 1, 60, null), sets: clamp(r.sets, 1, 10, null), reason: r.reason };
       // 아직 손대지 않은 종목이면 AI 무게·횟수를 바로 채움
       if (!e.touched && !e.sets.some((s) => s.done)) applyAi(e);
     }
@@ -1424,7 +1432,7 @@ function viewSettings() {
       <div class="btns"><button class="btn" data-act="export">📤 공유하기</button><button class="btn" data-act="copy-backup">📋 복사하기</button></div>
       <div class="btns"><label class="btn">📥 파일 불러오기<input type="file" id="import" hidden style="display:none"></label><button class="btn" data-act="paste-backup">📥 붙여넣어 불러오기</button></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v31 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v32 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1808,6 +1816,13 @@ if (S.program) {
   }
   for (const s of [...S.sessions, ...(S.state.current ? [S.state.current] : [])]) for (const e of s.entries) if (normName(e.name) === '레그익스텐션' && e.plan) Object.assign(e.plan, { stack: 7, base: 5, addOn: 2, addKg: 2.5, inc: 7 });
   if (!S.state.migLegExt) { S.state.migLegExt = true; persist(); }
+}
+// 진행 중인 운동: AI가 '같은 무게'라 해 놓고 반올림한 무게(47→47.5)를 지난 무게로 되돌림 (아직 안 한 세트만)
+for (const e of S.state.current?.entries || []) {
+  const w = e.ai && sameW(e.ai.key, findEx(e.exId)); const old = e.ai?.weight;
+  if (!w || old === w || !(Math.abs(old - w) < 2.5)) continue;
+  e.ai.weight = w; for (const x of e.sets) if (!x.done && !x.warmup && Number(x.w) === old) x.w = w;
+  persist();
 }
 if (S.state.current) keepAwake(true);
 render();
