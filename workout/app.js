@@ -1437,7 +1437,7 @@ function viewSettings() {
       <div class="btns"><button class="btn" data-act="export">📤 공유하기</button><button class="btn" data-act="copy-backup">📋 복사하기</button></div>
       <div class="btns"><label class="btn">📥 파일 불러오기<input type="file" id="import" hidden style="display:none"></label><button class="btn" data-act="paste-backup">📥 붙여넣어 불러오기</button></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v33 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v34 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1828,6 +1828,16 @@ for (const e of S.state.current?.entries || []) {
   if (!w || old === w || !(Math.abs(old - w) < 2.5)) continue;
   e.ai.weight = w; for (const x of e.sets) if (!x.done && !x.warmup && Number(x.w) === old) x.w = w;
   persist();
+}
+// 사용자 확인(1/2): 펙 플라이 머신도 5·12·19·26…(맨 윗칸 5kg, 한 칸 7kg) + 2.5kg 추가판 2개 → 26, 28.5, 31, 33, 35.5, 38, 40
+if (S.program && !S.state.migPecBase) {
+  const isIt = (n) => /펙플라이/.test(normName(n));
+  for (const x of [...S.program.days.flatMap((d) => d.exercises), ...(S.program.extra || [])]) if (isIt(x.name) && x.eq === 'machine') {
+    Object.assign(x, { stack: 7, base: 5, addOn: 2, addKg: 2.5, inc: 7 });
+    if (x.weight > 0) x.weight = snapWeight(x, x.weight);
+  }
+  for (const s of [...S.sessions, ...(S.state.current ? [S.state.current] : [])]) for (const e of s.entries) if (isIt(e.name) && e.plan && e.eq === 'machine') Object.assign(e.plan, { stack: 7, base: 5, addOn: 2, addKg: 2.5, inc: 7 });
+  S.state.migPecBase = true; persist();
 }
 if (S.state.current) keepAwake(true);
 render();

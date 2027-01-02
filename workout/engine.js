@@ -120,7 +120,7 @@ export const SPLITS = [
       { name: '가슴', goal: 'hypertrophy', memo: '', ex: [
         M('해머 벤치 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 20 }),
         M('해머 스트렝스 인클라인 체스트 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 10 }),
-        M('펙 플라이 머신', 'isolation', 'machine', 7, { sets: 4, repMin: 10, repMax: 15, rest: 75, weight: 26, memo: '해머 스트렝스 핀 머신', stack: 7, addOn: 2 }),
+        M('펙 플라이 머신', 'isolation', 'machine', 7, { sets: 4, repMin: 10, repMax: 15, rest: 75, weight: 26, memo: '해머 스트렝스 핀 머신', stack: 7, base: 5, addOn: 2 }),
       ] },
       { name: '어깨', goal: 'hypertrophy', memo: '', ex: [
         M('해머 스트렝스 숄더 프레스', 'compound', 'plate', 2.5, { sets: 4, repMin: 8, repMax: 12, weight: 10 }),
