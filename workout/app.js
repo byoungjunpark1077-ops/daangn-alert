@@ -984,12 +984,14 @@ function showSummary(sess) {
 
 /* ----- 휴식 타이머 ----- */
 let timer = null;
-function startTimer(sec) {
+function startTimer(sec, saved) {
   stopTimer();
   let bar = document.getElementById('rest-bar');
   if (!bar) { bar = document.createElement('div'); bar.id = 'rest-bar'; document.body.append(bar); }
-  timer = { end: Date.now() + sec * 1000, label: nextSetLabel() };
-  closeRestNotes();
+  timer = saved ? { ...saved } : { end: Date.now() + sec * 1000, label: nextSetLabel() };
+  if (!saved) closeRestNotes();
+  const save = () => { S.state.rest = timer ? { end: timer.end, label: timer.label, rang: !!timer.rang } : null; persist(); };
+  save();
   const tick = () => {
     if (!timer) return;
     const left = Math.max(0, Math.round((timer.end - Date.now()) / 1000));
@@ -998,13 +1000,13 @@ function startTimer(sec) {
       ? '<b>다음 세트!</b><button data-t="close">닫기</button>'
       : `<span>휴식</span><b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b>
          <button data-t="-15">−15</button><button data-t="+15">+15</button><button data-t="close">건너뛰기</button>`;
-    if (left === 0 && !timer.rang) { timer.rang = true; ring(); if (S.state.restNotify) notify('다음 세트! 💪', timer.label || '휴식 끝났어요'); }
+    if (left === 0 && !timer.rang) { timer.rang = true; save(); if (Date.now() - timer.end < 60000) ring(); if (S.state.restNotify) notify('다음 세트! 💪', timer.label || '휴식 끝났어요'); }
     if (left > 0) timer.h = setTimeout(tick, 250);
   };
   bar.onclick = (e) => {
     const t = e.target.dataset.t; if (!t || !timer) return;
     if (t === 'close') return stopTimer();
-    timer.end += Number(t) * 1000; clearTimeout(timer.h); timer.rang = false; tick();
+    timer.end += Number(t) * 1000; clearTimeout(timer.h); timer.rang = false; save(); tick();
   };
   tick();
 }
@@ -1018,7 +1020,10 @@ function nextSetLabel() {
   }
   return '모든 세트 끝! 운동 끝내기를 누르세요';
 }
-function stopTimer() { if (timer) clearTimeout(timer.h); timer = null; document.getElementById('rest-bar')?.remove(); }
+function stopTimer() {
+  if (timer) clearTimeout(timer.h); timer = null; document.getElementById('rest-bar')?.remove();
+  if (S.state.rest) { S.state.rest = null; persist(); }
+}
 let audioCtx = null;
 function ring() {
   navigator.vibrate?.([300, 120, 300, 120, 300]);
@@ -1432,7 +1437,7 @@ function viewSettings() {
       <div class="btns"><button class="btn" data-act="export">📤 공유하기</button><button class="btn" data-act="copy-backup">📋 복사하기</button></div>
       <div class="btns"><label class="btn">📥 파일 불러오기<input type="file" id="import" hidden style="display:none"></label><button class="btn" data-act="paste-backup">📥 붙여넣어 불러오기</button></div>
       <button class="btn link danger" data-act="reset">모든 데이터 지우기</button></section>
-    <p class="muted small center">운동 코치 v32 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
+    <p class="muted small center">운동 코치 v33 · 오프라인에서도 기록과 증량 계산이 돼요</p>`;
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1826,6 +1831,9 @@ for (const e of S.state.current?.entries || []) {
 }
 if (S.state.current) keepAwake(true);
 render();
+// 앱을 완전히 껐다 켜도 휴식 타이머 이어서 (끝난 지 10분 넘었으면 버림)
+if (S.state.current && S.state.rest?.end > Date.now() - 600000) startTimer(0, S.state.rest);
+else if (S.state.rest) { S.state.rest = null; persist(); }
 // 지난 기록은 앱을 열 때 자동으로 한 번 가져옴
 if (S.program && !S.state.current && pastLeft().length && !S.state.pastImported) importPast(false);
 // 운동 중 화면을 다시 열었는데 AI 확인이 끊겼으면 다시 묻기
